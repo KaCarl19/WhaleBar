@@ -1,3 +1,5 @@
+<p align="center"><strong>简体中文</strong>　·　<a href="README.zh-TW.md">繁體中文</a>　·　<a href="README.en.md">English</a>　·　<a href="README.ja.md">日本語</a>　·　<a href="README.ko.md">한국어</a></p>
+
 <a href="https://kacarl19.github.io/WhaleBar/"><img src="docs/media/preview.gif" alt="WhaleBar 动图演示，从会话列表查看累计 Token、思考建议和资源占用，再切换图标与配色。点击在线体验。" width="100%"></a>
 
 <h1 align="center">WhaleBar · AI 用量浮窗</h1>
@@ -67,7 +69,7 @@
 <details>
 <summary><b>共享进程和账号额度会重复计算吗？</b></summary>
 
-客户端单独上报的数值、核实过的工具进程和共享进程会分开显示。共享部分不按 Token 分摊。只有实扣和标准价来自同一笔、单位一致的回执时才计算费用差距。[查看计价依据](docs/rates.md)
+客户端单独上报的数值、核实过的工具进程和共享进程会分开显示。共享部分不按 Token 分摊。账号额度可能包含其他设备的用量。只有实扣和标准价来自同一笔、单位一致的回执时才计算费用差距。[查看计价依据](docs/rates.md)
 
 </details>
 

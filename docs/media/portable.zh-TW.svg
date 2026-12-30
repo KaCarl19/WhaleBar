@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="158" height="48" viewBox="0 0 158 48" role="img" aria-label="免安裝 ZIP">
+  <rect width="158" height="48" rx="12" fill="#e6eff6"/>
+  <g color="#153449" transform="translate(20 13) scale(.93)"><path d="M11 1v14m-5-5 5 5 5-5M2 14v6h18v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="53" y="30" fill="#153449" font-family="Segoe UI,Microsoft JhengHei,system-ui,sans-serif" font-size="16" font-weight="600">免安裝 ZIP</text>
+</svg>
