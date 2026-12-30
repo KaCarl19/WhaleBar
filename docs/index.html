@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#b5dded">
+  <meta name="description" content="拖动 WhaleBar 浮窗，体验按会话追踪 AI 模型、Token 和电脑占用。模拟数据，浏览器无需访问你的对话。">
+  <title>WhaleBar · AI 用量浮窗</title>
+  <link rel="icon" href="media/brand.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <canvas id="coast" aria-hidden="true"></canvas>
+  <header>
+    <a class="brand" href="./"><img src="media/brand.png" width="36" height="36" alt="">WhaleBar</a>
+    <nav>
+      <a href="https://github.com/KaCarl19/WhaleBar/blob/main/GUIDE.md">使用指南</a>
+      <a href="https://github.com/KaCarl19/WhaleBar" class="repo">GitHub ↗</a>
+    </nav>
+  </header>
+  <section class="scene" aria-label="WhaleBar 交互演示">
+    <div class="intro">
+      <h1>哪条 AI 对话<br>最费 Token？</h1>
+      <p>把模型、思考强度和电脑占用放在一起看。<br>轻轻一点，追踪每条会话的用量。</p>
+      <div class="downloads">
+        <a class="primary" href="https://github.com/KaCarl19/WhaleBar/releases/latest/download/WhaleBar-Setup-x64.msi">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M1 4l9-1.3V11H1zm10.5-1.5L23 1v10H11.5zM1 12.5h9v8.3l-9-1.3zm10.5 0H23v10L11.5 21z"/></svg>
+          下载 Windows 版
+        </a>
+        <a class="zip" href="https://github.com/KaCarl19/WhaleBar/releases/latest/download/WhaleBar-Windows-x64.zip">免安装 ZIP</a>
+      </div>
+      <small>Windows x64　·　离线运行　·　无需登录</small>
+    </div>
+    <div class="stage" id="stage">
+      <div class="meter" id="meter">
+        <button id="grip" aria-label="展开贴边浮窗" hidden><img src="media/brand.png" height="30" width="30" alt=""><i></i><i></i></button>
+        <div class="meterBody">
+          <div class="stripe" id="drag">
+            <div id="stack" aria-label="平台预览"></div>
+            <strong id="speed">68.4k</strong><span class="unit">Token / 分</span>
+            <div id="wave" aria-hidden="true"></div>
+            <button class="toggle" id="toggle" aria-label="收起浮窗" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+          </div>
+          <div class="panel">
+            <div class="meta">
+              <button id="scope">4 个活跃</button><span id="load"></span><span id="status">模拟数据</span>
+            </div>
+            <div id="tabs" role="group" aria-label="面板"></div>
+            <div id="body"></div>
+            <div id="foot"></div>
+          </div>
+        </div>
+      </div>
+      <div class="instruction" id="hint">拖动顶部试试贴边，点会话看详情</div>
+    </div>
+  </section>
+  <aside class="controls" aria-label="体验控制">
+    <div class="group"><span>图标</span><div id="styles"></div></div>
+    <div class="group"><span>配色</span><div id="tones"></div></div>
+    <div class="group buttons">
+      <button id="route">模拟改路由</button>
+      <button id="pause" title="暂停动画" aria-label="暂停动画"></button>
+      <button id="reset" title="恢复默认位置和设置" aria-label="恢复默认位置和设置"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.6 7.5"/></svg></button>
+    </div>
+  </aside>
+  <footer>在线体验仅使用模拟数据，不会读取电脑或对话记录。</footer>
+  <output aria-live="polite" id="note"></output>
+</main>
+<script src="coast.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhaleBar · 浮窗交互样稿</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#232c38);font:13px/1.5 var(--font-sans,"Segoe UI"),"Microsoft YaHei UI",sans-serif}
+button{appearance:none;background:none;color:inherit;border:0;margin:0;padding:0;font:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid #579bf9;outline-offset:4px}
+main{max-width:920px;margin:auto;container-type:inline-size}
+nav,.seg,.actions,.hint{display:flex;align-items:center}
+nav{gap:8px;flex-wrap:wrap;padding:4px 0 12px}
+nav small{font-size:12px;color:var(--muted-foreground,#697686);margin-right:auto}
+.seg{padding:3px;background:var(--secondary,#edf0f4);border-radius:11px;gap:2px}
+.seg button,nav>button{font-size:12px;font-weight:500;padding:5px 11px;border-radius:8px}
+.seg [aria-pressed=true]{color:var(--foreground,#172331);background:var(--card,#fff);box-shadow:0 1px 4px #1b315527}
+nav>button{border:1px solid var(--border,#d7dfe6);display:flex;align-items:center;gap:5px}
+nav button:hover{filter:brightness(1.08);box-shadow:inset 0 0 0 1px #8293a866}
+svg{display:block}nav svg{width:16px;height:16px}nav .square{padding:6px}
+#desk{--ink:#273a4f;--ink2:#425571;--rule:#455d781f;position:relative;overflow:hidden;isolation:isolate;border-radius:var(--radius,18px);display:grid;grid-template-columns:1fr 1fr;color:var(--ink);
+background:linear-gradient(150deg,#dbe5f3 0%,#f5eee4 40%,#d5e6e3 70%,#bfcde7);transition:background .5s}
+#desk.night{--ink:#fbfdff;--ink2:#ced8e9;--rule:#c0cde22d;background:linear-gradient(140deg,#14273d,#303e62 43%,#263357 62%,#11394a)}
+.wall{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;opacity:.73}
+.night .wall{mix-blend-mode:soft-light;opacity:.8}
+section{position:relative;min-width:0;height:196px;display:grid;place-items:center;isolation:isolate;border-bottom:1px solid var(--rule)}
+section:nth-of-type(odd){border-right:1px solid var(--rule)}
+section:nth-last-of-type(-n+2){border-bottom:none}
+h3{position:absolute;top:14px;left:18px;margin:0;font-size:12px;font-weight:600;display:flex;gap:9px;align-items:center;letter-spacing:.06em}
+h3 b{font:700 11px/20px Consolas,monospace;width:20px;border:1px solid currentColor;border-radius:7px;text-align:center;opacity:.72}
+.readout{position:absolute;bottom:13px;left:8px;right:8px;text-align:center;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums;pointer-events:none}
+.readout.active{font-weight:600;color:var(--ink);animation:pop .22s ease-out}
+@keyframes pop{from{transform:translateY(4px);opacity:.2}}
+.float{--shadow:0 13px 24px -9px #11233f4a,0 3px 6px -2px #14243426;display:flex;align-items:center;position:relative;color:#fbfcfe;box-shadow:var(--shadow),inset 0 1px 1px #ffffff42,inset 0 0 0 1px #11172e15;background:linear-gradient(130deg,#30333a,#17191d);transition:transform .35s cubic-bezier(.3,1.8,.5,1),box-shadow .3s;font-variant-numeric:tabular-nums;user-select:none}
+.float:not(.rail):hover{transform:translateY(-3px);box-shadow:0 18px 30px -9px #18223850,0 2px 5px #15234326,inset 0 1px 1px #fff5}
+.float:active{scale:.98}
+.brand{width:25px;height:25px;flex-shrink:0;transition:transform .4s cubic-bezier(.2,1.9,.4,1)}
+.brand:hover{transform:rotate(14deg) scale(1.17)}
+.unit{font-size:11px;font-weight:500;white-space:nowrap;opacity:.78;letter-spacing:0}
+.num{font:650 20px/1.15 "Segoe UI",sans-serif;letter-spacing:-.6px}
+.signal{height:48px;border-radius:30px;padding:0 16px 0 14px;gap:10px}
+#volume{width:50px;text-align:right}.signal .unit{margin-left:-6px;color:#e1e6eb}
+.bars{height:36px;display:flex;align-items:center}
+.bars i{width:5px;display:grid;place-items:center;height:100%}
+.bars i:before{content:"";border-radius:3px;background:#75e6c5;height:var(--size,4px);width:3px;transition:height .44s,transform .22s cubic-bezier(.2,1.8,.4,1),background .2s}
+.bars i:hover:before{transform:scale(1.4,1.4);background:white}
+.bars i:has(+i:hover):before,.bars i:hover+i:before{transform:scaleY(1.18);background:#bef9d8}
+.bars i:last-child:before{animation:beat 1.2s infinite alternate ease-in-out}
+@keyframes beat{to{scale:1 1.21;opacity:.7}}
+.tide{color:#143c63;border-radius:20px;background:#f8fdffeb;height:61px;width:198px;isolation:isolate;overflow:hidden;justify-content:space-between;padding:0 17px;border:1px solid #fff9}
+.tide .brand{width:28px;height:28px}
+.tide .unit{font-size:12px;font-weight:600;opacity:.88}
+.tide .num{font-size:23px;width:52px}
+.lake{position:absolute;inset:0;overflow:hidden;z-index:-1;transform:translateY(var(--water,38%));transition:transform .6s}
+.lake svg{position:absolute;top:-1px;width:400px;height:74px;animation:flow 5s linear infinite}
+.lake svg+svg{animation:flow 3.4s linear reverse infinite;top:3px}
+@keyframes flow{to{transform:translateX(-50%)}}
+.lake i{position:absolute;width:5px;height:5px;border:1px solid #fff9;border-radius:50%;top:100%;animation:bubble 3s linear infinite}
+@keyframes bubble{to{top:11%;scale:1.5;opacity:0}}
+.drop{border-radius:50%;position:absolute;width:16px;height:16px;border:1.6px solid #4e9fea90;pointer-events:none;animation:drop .7s ease-out forwards}
+@keyframes drop{from{scale:.25}to{scale:4.8;opacity:0}}
+.orbit{width:103px;height:103px;border-radius:50%;justify-content:center;flex-direction:column;gap:2px;background:radial-gradient(ellipse at 30% 0%,#323648,#171922 70%);border:1px solid #fff4}
+.orbit .num{font-size:17px}.orbit .brand{width:27px;height:27px}
+.orbit .unit{opacity:.8;font-size:10px;line-height:1}
+.dial,.rotor{position:absolute;inset:0;pointer-events:none;width:100%;height:100%}
+.dial{transform:rotate(-90deg)}
+.dial circle{fill:none;stroke-width:4}
+.dial circle:nth-child(2){stroke-linecap:round;transition:stroke-dasharray .5s}
+.rotor{animation:spin 6s linear infinite}
+.rotor:before{content:"";position:absolute;top:4px;left:48px;width:6px;height:6px;background:#fff;border-radius:50%;box-shadow:0 0 4px 2px #a9bfff,0 0 8px 3px #baacff}
+.orbit:hover .rotor{animation:none;transform:rotate(var(--angle,0deg))}
+.orbit:hover .brand{transform:scale(.8) rotate(25deg)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.flip{gap:11px;height:65px;background:linear-gradient(168deg,#fffefa,#f1ecde);border-radius:19px;padding:0 13px;color:#262728;border:1px solid #fff7}
+.digits{display:flex;gap:2px;perspective:380px}
+.digits i{width:22px;height:34px;display:inline-grid;place-items:center;position:relative;background:linear-gradient(#363738 48%,#212225 51%);color:#fffaf0;border-radius:5px;font:600 23px/1.1 Consolas,monospace;box-shadow:0 1px 1px #0003;transition:translate .22s}
+.digits i:after{content:"";position:absolute;width:100%;height:1px;background:#10101599;top:50%}
+.digits i:hover{translate:0 -5px;color:#ffbc63}
+.flip .unit{text-align:left;line-height:1.25;font-weight:600}.flip .unit b{color:#cb6c26;font-size:11px}
+.stack{padding:0 17px 0 11px;height:57px;gap:15px;border-radius:20px;background:linear-gradient(150deg,#304051,#232b3d)}
+.dock{display:flex;align-items:center;padding-left:9px;isolation:isolate}
+.dock span{margin-left:-9px;display:grid;place-items:center;background:#fafaf9;color:#182331;border:2px solid #2b3447;box-sizing:content-box;border-radius:50%;width:30px;height:30px;transition:transform .3s cubic-bezier(.3,1.6,.5,1),margin .28s}
+.dock .brand{width:20px;height:20px}
+.dock span:nth-child(3){background:#122647}
+.dock span:after{content:"";width:5px;height:5px;border:1.5px solid #273440;background:#61e6b0;position:absolute;bottom:-1px;right:2px;border-radius:50%;animation:blink 1.9s ease-in-out infinite alternate}
+.dock span{position:relative}.dock span:nth-child(even):after{animation-delay:-1.3s}
+.dock:hover span{margin-left:-1px}
+.dock span:hover{transform:scale(1.23) translateY(-5px);z-index:1}
+@keyframes blink{to{opacity:.3}}
+.stack .num{display:block;text-align:left;font-size:18px;width:63px}
+.stack .unit{display:block;text-align:left;font-size:10px}
+.rail{justify-self:end;gap:0;padding:13px 10px 13px 14px;border-radius:19px 0 0 19px;height:104px;background:linear-gradient(135deg,#2d333c,#15191f);overflow:hidden}
+.handle{display:flex;flex-direction:column;align-items:center;gap:12px}
+.tracks{display:flex;align-items:end;gap:5px}.tracks i{position:relative;display:flex;align-items:end;overflow:hidden;width:6px;height:36px;border-radius:6px;background:#ffffff20}
+.tracks i:before{content:"";background:var(--tone);width:100%;height:var(--p,80%);border-radius:6px;transition:height .6s}
+.tracks i:after{content:"";position:absolute;bottom:-6px;width:100%;height:6px;border-radius:6px;background:#fff;animation:packet 1.7s infinite cubic-bezier(.25,.1,.4,.95)}
+.tracks i+i:after{animation-delay:-.8s}
+@keyframes packet{to{bottom:100%;opacity:0}}
+.drawer{width:0;overflow:hidden;opacity:0;transition:width .35s cubic-bezier(.2,.78,.31,1),opacity .27s}
+.rail:is(:hover,:focus-visible) .drawer{width:148px;opacity:1}
+.drawer strong,.drawer span{display:flex;width:132px;justify-content:space-between;padding:2px 7px;white-space:nowrap;font-size:12px;border-radius:6px}
+.drawer strong{font-size:11px;color:#a8b6c2}
+.drawer span:hover{background:#ffffff1c}
+.drawer b{font-family:Consolas,monospace;font-size:14px}
+.edge{height:132px;background:linear-gradient(transparent,#ffffffaa,transparent);position:absolute;right:0;width:3px}
+.idle :is(.bars i:last-child:before,.dock span:after,.tracks i:after,.rotor,.lake svg,.lake i),.pause .float *,.pause .float *:before,.pause .float *:after{animation-play-state:paused!important}
+.idle .tracks i:after,.idle .lake i{visibility:hidden}.idle .dock span:after{background:#9ca6b9}
+.sheet{position:absolute;inset:35px 12px 10px;max-width:310px;margin:auto;padding:11px 14px;background:#1c222c;border:1px solid #ffffff3d;border-radius:18px;color:white;box-shadow:0 10px 26px #12244438;animation:sheet .25s ease-out;z-index:3;font-size:12px}
+@keyframes sheet{from{opacity:0;transform:translateY(9px) scale(.96)}}
+.sheet header,.sheet footer,.sheet .meta{display:flex;align-items:center;gap:9px}
+.sheet header{font-weight:600;font-size:14px}.sheet header span{margin-right:auto}
+.sheet button{margin-left:auto;font-size:19px;width:24px;border-radius:6px;line-height:24px;color:#c8d6de}
+.sheet button:hover{background:#ffffff19}
+.sheet .meta{margin:8px 0 6px;justify-content:space-between;color:#daefff}.meta em{font-style:normal;font-size:11px;color:#8de7cd}
+.sheet footer{margin-top:7px;color:#ccdae8;border-top:1px solid #fff2;padding-top:7px}
+.sheet .route{color:#ffd299;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sheet .brand{width:21px;height:21px}
+.hint{font-size:12px;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted-foreground,#606e7f);padding:10px 0 3px}
+#replay{font-weight:600;color:var(--foreground,#2c3d50)}
+@container(max-width:570px){#desk{grid-template-columns:1fr}section:nth-of-type(odd){border-right:none}section:nth-of-type(5){border-bottom:1px solid var(--rule)}section{height:178px}.seg button{padding:5px 8px}.hint{justify-content:center}.sheet{inset:30px 10px 6px}}
+@container(max-width:310px){.float{scale:.87}.sheet{font-size:11px;padding:10px}nav{gap:4px}}
+@media(prefers-reduced-motion:reduce){*,:before,:after{animation:none!important;transition:none!important}}
+</style>
+
+<body>
+<main>
+<nav>
+ <small>模拟数据</small>
+ <div class="seg" aria-label="活动强度"><button>空闲</button><button aria-pressed="true">日常</button><button>繁忙</button></div>
+ <button id="pause" class="square" aria-label="暂停" title="暂停"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2h3v12H4zm5 0h3v12H9z"/></svg></button>
+ <button id="dark" class="square" aria-label="切换深浅色桌面" title="切换桌面"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><path d="M13.9 9A6 6 0 0 1 7 2.1a6 6 0 1 0 6.9 6.9Z"/></svg></button>
+</nav>
+<div id="desk">
+ <svg class="wall" viewBox="0 0 720 588" preserveAspectRatio="none" aria-hidden="true">
+ <defs>
+  <linearGradient id="g1" x2=".2" y2="1"><stop stop-color="#fefbf2"/><stop offset="1" stop-color="#b4bad6" stop-opacity=".25"/></linearGradient>
+  <linearGradient id="g2" x1=".15" x2=".8" y2=".8"><stop stop-color="#d8e2f3"/><stop offset="1" stop-color="#899ac8" stop-opacity=".6"/></linearGradient>
+  <linearGradient id="g3" x2=".2" y2=".88"><stop stop-color="#f8e8d8"/><stop offset="1" stop-color="#d9dfed" stop-opacity=".3"/></linearGradient>
+  <linearGradient id="gem" x2=".7" y2=".8"><stop stop-color="#eb5644"/><stop offset=".24" stop-color="#ffb529"/><stop offset=".43" stop-color="#3ac984"/><stop offset=".72" stop-color="#4598fa"/><stop offset="1" stop-color="#7962ff"/></linearGradient>
+  <radialGradient id="cloud"><stop stop-color="#168bda"/><stop offset="1" stop-color="#a9eeff"/></radialGradient>
+  <linearGradient id="lilac"><stop stop-color="#90ccff"/><stop offset="1" stop-color="#c0a1ff"/></linearGradient>
+ </defs>
+ <path d="M-20 95C325 432 360 11 740 49V600H-20" fill="url(#g3)"/>
+ <path d="M-20 310C280 100 456 520 760 60V600H-20" fill="url(#g1)"/>
+ <path d="M-30 208C269 590 486 170 760 316V600H-30" fill="url(#g2)"/>
+ <path d="M-20 394C348 205 434 688 752 309V600H-20" fill="url(#g1)"/>
+ <path d="M-20 477C236 644 443 134 760 479V600H-20" fill="url(#g1)" opacity=".55"/>
+ </svg>
+ <section><h3><b>A</b>声纹胶囊</h3>
+  <button class="float signal" aria-label="声纹胶囊，查看会话"><span data-icon="0"></span><span class="num" id="volume"></span><span class="unit">Token/分</span><span class="bars"></span></button>
+  <div class="readout">划过声柱，逐段查看用量</div>
+ </section>
+ <section><h3><b>B</b>玻璃水位</h3>
+  <button class="float tide" aria-label="玻璃水位，查看会话">
+   <span class="lake"><svg viewBox="0 0 400 74"><path fill="#8ed6ff77" d="M0 6Q50 -4 100 6T200 6T300 6T400 6V74H0Z"/></svg>
+   <svg viewBox="0 0 400 74"><path fill="#6cbdff66" d="M0 5Q50 -3 100 5T200 5T300 5T400 5V74H0Z"/></svg>
+   <i style="left:18%;animation-delay:-1s"></i><i style="left:78%"></i><i style="left:45%;animation-delay:-2s"></i></span>
+   <span data-icon="1"></span><span class="unit">剩余额度</span><span class="num">62%</span>
+  </button><div class="readout">轻扫水面，查看已用额度</div>
+ </section>
+ <section><h3><b>C</b>星轨表盘</h3>
+  <button class="float orbit" aria-label="星轨表盘，查看会话"><svg class="dial" viewBox="0 0 100 100"><circle cx="50" cy="50" r="43" stroke="#ffffff23"/><circle cx="50" cy="50" r="43" stroke="url(#lilac)" pathLength="100" stroke-dasharray="38 100"/></svg>
+  <span class="rotor"></span><span data-icon="2"></span><span class="num">38%</span><span class="unit">已用</span></button>
+  <div class="readout">沿环移动，星点跟随指针</div>
+ </section>
+ <section><h3><b>D</b>翻页计数器</h3>
+  <button class="float flip" aria-label="翻页计数器，查看会话"><span data-icon="3"></span><span class="digits"></span><span class="unit">Token<br><b>/ 分</b></span></button>
+  <div class="readout">扫过数字，逐位翻动</div>
+ </section>
+ <section><h3><b>E</b>平台小栈</h3>
+  <button class="float stack" aria-label="平台小栈，查看会话"><span class="dock"></span><span><span class="num"></span><span class="unit">合计 / 分</span></span></button>
+  <div class="readout">移到图标上，分平台看用量</div>
+ </section>
+ <section><h3><b>F</b>贴边抽屉</h3>
+  <span class="edge"></span>
+  <button class="float rail" aria-label="贴边抽屉，查看会话"><span class="drawer"><strong>Token / 分</strong><span>输入<b style="color:#72ecc7"></b></span><span>输出<b style="color:#ffb78c"></b></span></span><span class="handle"><span data-icon="0"></span><span class="tracks"><i style="--tone:#72ecc7"></i><i style="--tone:#ffb78c"></i></span></span></button>
+  <div class="readout">靠近右边缘，拉出双轨</div>
+ </section>
+</div>
+<div class="hint"><span>点任一浮窗看会话、模型和思考档</span><button id="replay">模拟模型变更 ↗</button></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)],desk=$('#desk');
+const samples=[
+ ['Claude','整理项目交接','Claude Opus 5.6','high','响应'],
+ ['Gemini','绘制行程地图','Gemini 4 Carbon','medium','响应'],
+ ['Codex','优化启动速度','gpt-6.3-astra','ultra','仅请求'],
+ ['OpenAI','重构登录页','gpt-6.2-sol','high','响应']
+];
+function logo(n){
+ const repeat=f=>Array.from({length:6},(_,i)=>f(i)).join('');
+ const path=[
+ [-7,19,43,63,83,106,126,149,164,186,207,233,249,268,291,312,332].map((a,i)=>'<path stroke="#f38b5d" stroke-width="'+(i%3?1.92:2.36)+'" stroke-linecap="round" transform="rotate('+a+')" d="M0 0H'+[10,10.9,10.6,11.3,8.8][i%5]+'"/>').join(''),
+ '<path fill="url(#gem)" transform="rotate(0)" d="M0 -12Q1 -1 12 0Q1 1 0 12Q-1 1 -12 0Q-1 -1 0 -12Z"/>',
+ '<g fill="#8ddaff">'+repeat(i=>'<circle r="6" cx="5.4" transform="rotate('+(60*i-104)+')"/>')+'</g><circle r="10.4" fill="url(#cloud)"/><path fill="#063561" d="M-4 -1Q-6 -6 0 -4L4 -2Q7 0 3 1Q1 1 .6 4Q-1 8 -3 3Z"/>',
+ repeat(i=>'<path stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.64" d="M5.09 -8.12A5.54 5.54 0 0 0 -5.34 -5.52V0L0 3.083" transform="rotate('+60*i+')"/>')
+ ];
+ return '<svg class="brand" role="img" aria-label="'+samples[n][0]+'" viewBox="-12 -12 24 24">'+path[n]+'</svg>'
+}
+all('[data-icon]').forEach(el=>el.innerHTML=logo(+el.dataset.icon));
+$('.dock').innerHTML=samples.map((s,i)=>'<span>'+logo(i)+'</span>').join('');
+$('.bars').innerHTML='<i></i>'.repeat(12);
+$('.digits').innerHTML='<i></i>'.repeat(5);
+const cards=all('section'),widgets=all('.float'),notes=all('.readout'),defaults=notes.map(el=>el.textContent);
+const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let mode=1,paused=false,step=0,over=-1,bar=-1,drift=false,open=-1,totals=[],buckets=[];
+const fmt=x=>x>=1000?(x/1000).toFixed(1)+'k':String(x),pretty=x=>x.toLocaleString('en-US');
+const note=(i,t)=>{notes[i].textContent=t||defaults[i];notes[i].classList.toggle('active',!!t)};
+function flip(el,digit){
+ if(!reduced && !paused && el.textContent && el.animate)el.animate([{transform:'rotateX(0)'},{transform:'rotateX(-86deg)',opacity:.45,offset:.46},{transform:'rotateX(68deg)',opacity:.8,offset:.54},{transform:'rotateX(0)'}],{duration:345,easing:'ease-out'});
+ el.textContent=digit
+}
+function dock(){
+ const sum=totals.reduce((a,b)=>a+b,0);
+ $('.stack .num').textContent=fmt(over<0?sum:totals[over]);
+ $('.stack .unit').textContent=(over<0?'合计':samples[over][0])+' / 分';
+ note(4,over<0?'':samples[over][1]+' · '+(over===0&&drift?'Claude Sonnet 5.6':samples[over][2])+' · '+samples[over][3])
+}
+function indicateBar(){
+ note(0,bar<0?'':(60-bar*5)+'–'+(55-bar*5)+' 秒前  ·  '+pretty(buckets[bar])+' Token')
+}
+function update(){
+ const rate=[0,1,3.6][mode],cycle=[6,13,23,9,18,25,14,6,12,22,17,8,11,16,24,19,10,14,21];
+ buckets=Array.from({length:12},(_,i)=>Math.round(rate*(cycle[(i+step)%cycle.length]*70+((i*37+step*17)%115))));
+ totals=[buckets.reduce((a,b)=>a+b,0),... [6130,15850,12597].map((v,i)=>Math.round(rate*(v+1103*Math.sin(step*.63+i*1.9))))];
+ $('#volume').textContent=fmt(totals[0]);
+ all('.bars i').forEach((el,i)=>el.style.setProperty('--size',mode?Math.round(buckets[i]/(mode===2?245:83))+'px':'3px'));
+ const text=('00000'+totals[3]).slice(-5);
+ all('.digits i').forEach((el,i)=>{if(el.textContent!==text[i])flip(el,text[i])});
+ const ratio=.69+Math.sin(step*.65)*.15;
+ const input=Math.round(totals[0]*ratio);
+ all('.drawer b').forEach((el,i)=>el.textContent=pretty(i?totals[0]-input:input));
+ all('.tracks i').forEach((el,i)=>el.style.setProperty('--p',(mode?100*(i?1-ratio:ratio):0)+'%'));
+ if(bar>=0)indicateBar();
+ dock()
+}
+function intensity(i){
+ mode=i;step=0;desk.classList.toggle('idle',mode===0);
+ desk.style.setProperty('--water',(i===2?62:38)+'%');
+ $('.dial circle+circle').setAttribute('stroke-dasharray',(i===2?73:38)+' 100');
+ all('.seg button').forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+ widgets[1].querySelector('.num').textContent=(mode===2?38:62)+'%';
+ widgets[2].querySelector('.num').textContent=(mode===2?73:38)+'%';
+ update()
+}
+all('.seg button').forEach((el,i)=>el.onclick=()=>intensity(i));
+$('#dark').onclick=()=>desk.classList.toggle('night');
+$('#pause').onclick=()=>{
+ paused=!paused;desk.classList.toggle('pause',paused);
+ const b=$('#pause');b.title=paused?'继续':'暂停';b.setAttribute('aria-label',b.title);
+ b.querySelector('path').setAttribute('d',paused?'M4 2L14 8L4 14Z':'M4 2h3v12H4zm5 0h3v12H9z')
+};
+all('.bars i').forEach((el,i)=>el.onpointerenter=()=>{bar=i;indicateBar()});
+$('.bars').onpointerleave=()=>{bar=-1;indicateBar()};
+let lastDrop=-500;
+widgets[1].onpointermove=e=>{
+ note(1,'已用 '+(mode===2?62:38)+'%   ·   剩余 '+(mode===2?38:62)+'%');
+ if(reduced || paused || e.timeStamp-lastDrop<145)return;
+ lastDrop=e.timeStamp;
+ const d=document.createElement('i'),r=widgets[1].getBoundingClientRect();
+ d.className='drop';d.style.left=(e.clientX-r.left-8)+'px';d.style.top=(e.clientY-r.top-8)+'px';
+ widgets[1].append(d);setTimeout(()=>d.remove(),760)
+};
+widgets[2].onpointermove=e=>{
+ const r=widgets[2].getBoundingClientRect();
+ widgets[2].style.setProperty('--angle',(Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI+90)+'deg');
+ $('.orbit .num').textContent=(mode===2?27:62)+'%';$('.orbit .unit').textContent='剩余';note(2,'Codex  ·  已用 '+(mode===2?73:38)+'%')
+};
+all('.digits i').forEach(el=>el.onpointerenter=()=>{flip(el,el.textContent);note(3,'OpenAI  ·  '+pretty(totals[3])+' Token / 分')});
+all('.dock span').forEach((el,i)=>el.onpointerenter=()=>{over=i;dock()});
+$('.dock').onpointerleave=()=>{over=-1;dock()};
+widgets[5].onpointerenter=()=>note(5,'薄荷绿为输入，橙色为输出');
+function closeSheet(){
+ all('.sheet').forEach(el=>el.remove());widgets.forEach(el=>{el.removeAttribute('inert');el.setAttribute('aria-expanded','false')});
+ open=-1
+}
+function sheet(i,k){
+ closeSheet();open=i;
+ const [,title,model,effort,source]=samples[k],el=document.createElement('div');
+ el.className='sheet';el.setAttribute('role','group');el.setAttribute('aria-label',title);
+ const route=k===2?'后台路由未确认':drift && k===0?'响应变更　Opus 5.6 → Sonnet 5.6':'最近未见响应型号变更';
+ const shown=drift&&k===0?'Claude Sonnet 5.6':model;
+ el.innerHTML='<header>'+logo(k)+'<span>'+title+'</span><button aria-label="关闭会话">×</button></header>'+
+ '<div class="meta"><span>'+source+' · '+shown+'</span><em>思考 '+effort+'</em></div>'+
+ '<div class="route">'+route+'</div><footer>'+(k===0?'下次可试 medium　·　够用 4/4 次':'先用 '+effort+'　·　暂缺跨档评价')+'</footer>';
+ widgets[i].setAttribute('inert','');widgets[i].setAttribute('aria-expanded','true');
+ cards[i].append(el);el.querySelector('button').onclick=()=>{closeSheet();widgets[i].focus({preventScroll:true})};
+}
+widgets.forEach((el,i)=>{
+ el.onpointerleave=()=>{note(i,'');if(i===2){$('.orbit .num').textContent=(mode===2?73:38)+'%';$('.orbit .unit').textContent='已用'}};
+ el.onclick=()=>sheet(i,[0,1,2,3,Math.max(0,over),0][i]);
+ if(i!==4)el.querySelector('.brand').onpointerenter=()=>{const s=samples[[0,1,2,3,0,0][i]];note(i,s[1]+' · '+(s===samples[0]&&drift?'Claude Sonnet 5.6':s[2])+' · '+s[3])}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape' && open>=0){const i=open;closeSheet();widgets[i].focus({preventScroll:true})}});
+document.addEventListener('pointerdown',e=>{if(open>=0 && !e.target.closest('.sheet,#replay'))closeSheet()});
+$('#replay').onclick=()=>{
+ drift=!drift;$('#replay').textContent=drift?'恢复原型号 ↶':'模拟模型变更 ↗';
+ sheet(0,0);cards[0].scrollIntoView({behavior:reduced?'auto':'smooth',block:'nearest'});
+};
+intensity(1);
+setInterval(()=>{if(!paused && mode && !document.hidden){step++;update()}},1350);
+</script>
+</body>
+</html>
