@@ -37,6 +37,12 @@ class EnhancedAdapterTests(unittest.TestCase):
             self.assertNotIn("upstream_provider", event)
             connection.assert_not_called()
 
+    def test_session_never_uses_unstructured_conversation(self):
+        with self.assertRaises(ValueError):
+            receipt(dict(self.response, conversation="project_notes"), provider="openrouter")
+        self.assertEqual(receipt(dict(self.response, conversation="project_notes", thread_id="t"),
+                                 provider="openrouter")["session"], "t")
+
     def test_measured_speed_and_workflows(self):
         raw = dict(id="r", done=True, model="local", conversation_id="s", eval_duration=2500000000,
                    prompt_eval_count=6, eval_count=10)

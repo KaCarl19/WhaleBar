@@ -44,7 +44,10 @@ namespace WhaleBar {
             foreach(var g in rows.Where(r=>r.At<=now && r.At>now.AddHours(-6)).GroupBy(r=>r.RunKey)) {
                 var last=g.First();
                 int task=intent?.Category(last.Conversation,g.Last().At)??0;
+                string identity=ModelEvidence.Identity(evidence,last,now);
                 string conditions=Band(g.Last().Input)+"/"+Conditions(last,task);
+                // Keep existing local vote groups when no extra upstream is known.
+                if(identity!="")conditions+="\n"+identity;
                 bool conflict=evidence!=null && g.Any(r=>ModelEvidence.Conflicting(evidence,r,now));
                 bool codex=last.Source=="Codex";
                 bool complete=!codex || last.Turn!="" && completed.TryGetValue(g.Key,out var start) &&
@@ -53,15 +56,16 @@ namespace WhaleBar {
                 var sample=new Sample{Key=g.Key,Last=last,At=last.At,Output=g.Sum(r=>r.Output),Reasoning=g.Sum(r=>r.Thinking??0),
                     Complete=complete,Known=g.All(r=>r.Thinking.HasValue),Mode=last.Mode,
                     Context=conditions,Conflict=conflict,Redirected=redirected,Comparable=!conflict && !redirected && last.Model!="" && modes.Contains(last.Mode) && g.All(r=>!r.Restricted && r.Mode==last.Mode &&
+                        r.Billing==last.Billing && ModelEvidence.Identity(evidence,r,now)==identity &&
                         r.Persistent==last.Persistent && r.Ultracode==last.Ultracode &&
                         last.Model==r.Model && last.Provider==r.Provider && last.Evidence==r.Evidence && last.Tier==r.Tier),
                     Cohort=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Tier,last.Billing,conditions)};
                 long ms=last.FirstMs;
                 if(codex && firstMs!=null && firstMs.TryGetValue(g.Key,out var delay))ms=delay;
-                if(complete && sample.Comparable && g.Count()==1 && last.GenerationMs>0 && last.Output>0)
+                if(complete && g.Count()==1 && last.GenerationMs>0 && last.Output>0)
                     sample.Throughput=last.Output*1000.0/last.GenerationMs;
-                if(complete && sample.Comparable && ms>0)sample.FirstMs=ms;
-                if(sample.FirstMs>0 &&
+                if(complete && ms>0)sample.FirstMs=ms;
+                if(sample.Comparable && sample.FirstMs>0 &&
                    (last.Tier=="standard" || last.Tier=="fast" || last.Tier=="priority")) {
                     sample.SpeedGroup=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Mode,last.Billing,conditions);
                     sample.Tier=last.Tier=="standard"?"标准":"Fast";
@@ -85,17 +89,40 @@ namespace WhaleBar {
                 bool Same(Sample x)=>x.Complete && x.Comparable && x.Known && x.Output>0 &&
                     x.Cohort==a.Cohort && x.Mode==a.Mode;
                 if(!Same(a) || !Same(b) || b.At<=now.AddMinutes(-30) ||
-                   !times.Any(t=>t>b.At && t<a.At && t-b.At<=TimeSpan.FromMinutes(10)) || times.Last()-a.At>TimeSpan.FromMinutes(10))continue;
+                   !times.Any(t=>t>b.At && (t<a.At || t==a.At && a.Last.CorrectiveInput) && t-b.At<=TimeSpan.FromMinutes(10)) || times.Last()-a.At>TimeSpan.FromMinutes(10))continue;
                 var prior=history.Skip(2).Where(Same).Take(20).ToArray();
                 if(prior.Length<5)continue;
                 long mid=Median(prior);
-                double threshold=.25;
+                double thresholdA=.25,thresholdB=.25;
+                Checkup tagged=null;
                 if(checks!=null) {
-                    if(!checks.TryGetValue(group.Key,out var check) || check.Run!=a.Key || check.BlockInference ||
-                        check.Vote==2 || check.Vote==4)continue;
-                    threshold=check.Threshold;
+                    if(!checks.TryGetValue(group.Key,out var current) || current.BlockInference)continue;
+                    Checkup evaluated=current;
+                    // "correct" is an input tag on the *next* API response.
+                    // Evaluate the two responses it follows, not the answer just received.
+                    if(current.Run!=a.Key) {
+                        if(current.At!=times.Last() || current.Previous?.Run!=a.Key ||
+                           !runs.TryGetValue(current.Run,out var newest) || !newest.Last.CorrectiveInput ||
+                           newest.Cohort!=a.Cohort || newest.Mode!=a.Mode)continue;
+                        evaluated=current.Previous;tagged=current;
+                    }
+                    var earlier=evaluated.Previous;
+                    if(earlier==null || earlier.Run!=b.Key || earlier.BlockInference || evaluated.BlockInference)continue;
+                    thresholdA=evaluated.Threshold;thresholdB=earlier.Threshold;
+                    if(earlier.Vote==2 || earlier.Vote==4)continue;
                 }
-                if(mid<1024 || a.Reasoning>mid*threshold || b.Reasoning>mid*threshold)continue;
+                if(mid<1024 || a.Reasoning>mid*thresholdA || b.Reasoning>mid*thresholdB)continue;
+                if(result.TryGetValue(group.Key,out var existing) && existing.At>=times.Last())continue;
+                if(checks!=null) {
+                    var target=tagged?.Previous??checks[group.Key];
+                    if(target.Vote==2 || target.Vote==4) {
+                        // A reopened card rates the latest answer. Only the separate
+                        // undo action is allowed to change the dismissed incident.
+                        if(tagged!=null)tagged.DismissedTarget=target;
+                        continue;
+                    }
+                    if(tagged!=null){target.Lower=true;tagged.FeedbackTarget=target;}
+                }
                 var r=a.Last.Copy();r.At=times.Last();
                 Notice.Put(result,r,"疑似降智",()=>L.T(a.Last.Evidence)+L.T("模型 ")+a.Last.Model+" · "+a.Mode+
                     L.T("\n连续两次回复后均出现纠错信号。同会话同档前 ")+prior.Length+

@@ -45,7 +45,10 @@ namespace WhaleBar {
         public ModelChange Route;
         public bool Excluded,Conflict,Analysis,Complete,Comparable,Lower,Slower,Repeated;
         public int Baseline,Corrections,Failures,ValidationFails,Results,Vote,Reviews;
-        public long Reasoning,Median,FirstMs,MedianMs;
+        public long Reasoning,Median,FirstMs;
+        public double MedianMs;
+        public Checkup Previous,FeedbackTarget,DismissedTarget;
+        public Checkup VoteFor=>FeedbackTarget??this;
         public double Threshold=.25,Throughput,MedianRate;
         public Signal Reported;
         public bool BlockInference=>!Analysis || !Complete || Excluded || Route!=null || Conflict;
@@ -96,9 +99,22 @@ namespace WhaleBar {
                     if(data.Alerts.TryGetValue(group.Key,out var notice) && notice.At>=s.At &&
                        (notice.Label=="防御拒答" || notice.Label=="安全回退" || notice.Label=="回退模型"))check.Excluded=true;
                     if(!check.Analysis)continue;
-                    check.Id=Hash(s.Key);
-                    check.Group=Hash(string.Join("\n",r.Source,r.Provider,r.Model,r.Evidence,r.Mode,r.Tier,r.Billing,s.Context));
-                    Calibration.Apply(check,history[check.Group]);
+                    void Rate(Checkup target,Sample sample) {
+                        var row=sample.Last;
+                        target.Id=Hash(sample.Key);
+                        target.Group=Hash(string.Join("\n",row.Source,row.Provider,row.Model,row.Evidence,row.Mode,row.Tier,row.Billing,sample.Context));
+                        Calibration.Apply(target,history[target.Group]);
+                    }
+                    Rate(check,s);
+                    if(corrections.TryGetValue(group.Key,out var followups) && followups.Length>=2) {
+                        // Freeze each threshold at the time of its own response.
+                        var cursor=check;
+                        foreach(var prior in recent.Skip(1).Take(2)) {
+                            cursor=cursor.Previous=new Checkup{At=prior.At,Run=prior.Key,Complete=prior.Complete,Analysis=true,
+                                Conflict=prior.Conflict,Excluded=prior.Redirected || prior.Last.Restricted};
+                            Rate(cursor,prior);
+                        }
+                    }
                     if(corrections.TryGetValue(group.Key,out var times))
                         check.Corrections=times.Count(t=>t>s.At && t-s.At<=TimeSpan.FromMinutes(10) ||
                             recent.Length>1 && s.Cohort==recent[1].Cohort && t>recent[1].At &&
@@ -126,12 +142,12 @@ namespace WhaleBar {
                             x.Cohort==s.Cohort && x.Mode==s.Mode).Take(20).ToArray();
                         var delays=peersTimed.Where(x=>x.FirstMs>0).Select(x=>x.FirstMs).OrderBy(x=>x).ToArray();
                         if(s.FirstMs>0 && delays.Length>=5) {
-                            check.MedianMs=delays[delays.Length/2];
+                            check.MedianMs=delays[(delays.Length-1)/2]/2.0+delays[delays.Length/2]/2.0;
                             check.Slower=s.FirstMs>=3000 && s.FirstMs>=3.0*check.MedianMs;
                         }
                         var rates=peersTimed.Where(x=>x.Throughput>0).Select(x=>x.Throughput).OrderBy(x=>x).ToArray();
                         if(s.Throughput>0 && rates.Length>=5) {
-                            check.MedianRate=rates[rates.Length/2];
+                            check.MedianRate=(rates[(rates.Length-1)/2]+rates[rates.Length/2])/2;
                             check.Slower|=s.Throughput*3<=check.MedianRate;
                         }
                     }

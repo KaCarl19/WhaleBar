@@ -51,7 +51,8 @@ namespace WhaleBar {
                     Source.Substring(0,Source.Length-suffix.Length)+L.T(suffix):L.T(Source);
             }
         }
-        public bool Automatic;
+        public bool Automatic,SharedClaim;
+        public bool LiveResource=>Automatic || Reading!=null || SharedClaim;
         public Receipt Last;
         public TaskReading Reading;
         public static double? CpuTotal(Client[] clients)=>clients.Length==0 || clients.Any(c=>!c.Cpu.HasValue)?
@@ -91,7 +92,7 @@ namespace WhaleBar {
                     live.TryGetValue(reading.Pid,out var host) && host.Started<=reading.Start &&
                     (last==null?key.StartsWith(reading.Provider+"\n",StringComparison.Ordinal):
                     reading.Provider==last.Provider && (pids.Contains(reading.Pid) ||
-                    last.Source==last.Provider && last.Pid==0 && pids.Count==0))) {
+                    last.Conversation==reading.Provider+"\n"+last.Session && last.Pid==0 && pids.Count==0))) {
                     sample=reading;pids.Add(reading.Pid);
                 }
                 if(last==null && pids.Count==0)continue;
@@ -111,7 +112,7 @@ namespace WhaleBar {
             }
             foreach(var item in result.Values) {
                 if(item.Reading?.Dedicated==true && owners[item.Reading.Pid].Count>1) {
-                    item.Reading=null;item.Source="进程信息冲突";
+                    item.Reading=null;item.SharedClaim=true;item.Source="进程信息冲突";
                 }
                 item.Shared=item.Processes.Where(c=>owners[c.Id].Count>1).ToArray();
                 item.Separate=item.Processes.Where(c=>owners[c.Id].Count==1).ToArray();

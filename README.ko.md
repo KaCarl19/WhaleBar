@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">사용 가이드(중국어)</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">전체 릴리스</a>　·　<a href="docs/protocol.md">API 연동</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">문제 신고</a></p>
 
+**[v2.0.1](https://github.com/KaCarl19/WhaleBar/releases/tag/v2.0.1) · 사용량 및 평가 수정**　상위 서비스의 응답 ID, 대화, 모델, 사용량이 일치하면 OpenRouter와 OpenTelemetry 기록을 한 번만 집계합니다. 모델명이 다르면 실제 청구액은 유지하고 요금 비교에서 제외합니다. 이전 답변을 평가할 때는 대상을 표시합니다.
+
 **2.0 · 이 대화에서 무엇이 달라졌나요?** ⓘ를 눌러 모델 라우팅 근거와 비슷한 작업의 추론량, 최근 검사 결과를 확인하세요. 평가에서 오탐을 표시하고 다시 누르면 취소됩니다. Qwen Code와 기존 OpenTelemetry 파일도 자동으로 찾습니다. 공유 프로세스는 따로 표시하며 비공개 백엔드는 확인할 수 없습니다.
 
 ## 직접 체험하기

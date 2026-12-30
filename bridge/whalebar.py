@@ -75,7 +75,7 @@ def receipt(response: Any, *, provider: str, session: str | None = None, request
     if session is None:
         conv = response.get("conversation")
         ids = { _label(value) for value in (response.get("conversation_id"), response.get("thread_id"),
-               response.get("session_id"), conv.get("id") if isinstance(conv, dict) else conv) if value }
+               response.get("session_id"), conv.get("id") if isinstance(conv, dict) else None) if value }
         if len(ids) != 1:
             raise ValueError("supply the session when its identity is missing or ambiguous")
         session = ids.pop()

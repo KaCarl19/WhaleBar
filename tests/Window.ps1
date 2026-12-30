@@ -76,10 +76,10 @@ function Send-WhaleMove([double]$x,[double]$y) {
     $bounds=New-Object WhaleTest+Rect
     [WhaleTest]::GetWindowRect($handle,[ref]$bounds) | Out-Null
     $scale=($bounds.B-$bounds.T)/46.0
-    if(![WhaleTest]::SetCursorPos($bounds.L+[int]($x*$scale),$bounds.T+[int]($y*$scale))){throw 'Could not hover test window'}
+    Send-WhaleHover ($bounds.L+[int]($x*$scale)) ($bounds.T+[int]($y*$scale))
 }
-function Send-DrawerHover([int]$x,[int]$y) {
-    [WhaleTest]::SetCursorPos($x,$y)|Out-Null
+function Send-WhaleHover([int]$x,[int]$y) {
+    if(![WhaleTest]::SetCursorPos($x,$y)){throw 'Could not hover test window'}
     if($DirectHover) {
         $box=Get-WhaleRect
         $point=[IntPtr](($x-$box.L)+65536*($y-$box.T))
@@ -168,7 +168,7 @@ try {
             Save-WhaleFrame "edge$($tag)Closed"
             [WhaleTest]::GetWindowRect($handle,[ref]$beforeOpen)|Out-Null
             if(($beforeOpen.R-$beforeOpen.L) -ge ($beforeOpen.B-$beforeOpen.T)){throw 'Grip did not close'}
-            Send-DrawerHover ([int](($beforeOpen.R+$beforeOpen.L)/2)) ([int](($beforeOpen.B+$beforeOpen.T)/2))
+            Send-WhaleHover ([int](($beforeOpen.R+$beforeOpen.L)/2)) ([int](($beforeOpen.B+$beforeOpen.T)/2))
             Start-Sleep -Milliseconds 450
             if(!(Get-WhaleRect).Equals($beforeOpen)){throw 'Hover opened the drawer without a click'}
             Send-WhaleClick .50 .22
@@ -230,7 +230,7 @@ try {
             Start-Sleep -Milliseconds 400
             $closed=Get-WhaleRect
             $gx=[int](($closed.R+$closed.L)/2)
-            Send-DrawerHover $gx ($closed.T+20)
+            Send-WhaleHover $gx ($closed.T+20)
             Start-Sleep -Milliseconds 50
             Send-WhaleClick .50 .50
             Start-Sleep -Milliseconds 440
@@ -242,7 +242,7 @@ try {
             [WhaleTest]::SetCursorPos($awayX,$beforeOpen.T+20)|Out-Null
             if($DirectHover){[WhaleTest]::SendMessage($handle,675,[IntPtr]0,[IntPtr]0)|Out-Null}
             Start-Sleep -Milliseconds 380
-            Send-DrawerHover $gx ($closed.T+20)
+            Send-WhaleHover $gx ($closed.T+20)
             Start-Sleep -Milliseconds 450
             $again=Get-WhaleRect
             if(!$again.Equals($closed)){throw 'Pointer re-entry reopened the drawer'}
@@ -450,6 +450,19 @@ try {
         [WhaleTest]::GetCursorPos([ref]$pointer)|Out-Null
         try {
             $initial=Get-WhaleRect
+            # The mouse can move before a queued release is dispatched. Reproduce
+            # this without moving the real pointer or sending a move in between.
+            $x=[int](($initial.R-$initial.L)/2)
+            $y=$initial.B-$initial.T-4
+            [WhaleTest]::SendMessage($handle,513,[IntPtr]1,[IntPtr]($x+65536*$y))|Out-Null
+            [WhaleTest]::SendMessage($handle,514,[IntPtr]0,[IntPtr]($x+65536*($y-24)))|Out-Null
+            $queued=Get-WhaleRect
+            if([math]::Abs($initial.B-$queued.B-24) -gt 1){throw 'Queued resize ignored the release coordinates'}
+            $y=$queued.B-$queued.T-4
+            [WhaleTest]::SendMessage($handle,513,[IntPtr]1,[IntPtr]($x+65536*$y))|Out-Null
+            [WhaleTest]::SendMessage($handle,514,[IntPtr]0,[IntPtr]($x+65536*($y+$initial.B-$queued.B)))|Out-Null
+            if(!(Get-WhaleRect).Equals($initial)){throw 'Queued resize failed to restore the panel'}
+            Write-Output 'Queued resize with stationary cursor passed'
             $dy=if($initial.T -gt 125){-112}else{112}
             $handleY=if($dy -lt 0){3}else{$initial.B-$initial.T-4}
             Move-WhaleHandle $handleY $dy

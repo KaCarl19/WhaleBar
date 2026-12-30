@@ -623,6 +623,8 @@
   "先复查失败或纠错的步骤": "Review failed or corrected steps first",
   "先核对路由或回退记录": "Check routing or fallback first",
   "共享进程按 PID 去重，不分摊到会话。": "Each shared PID is counted once and kept separate from individual chats.",
+  "反馈对象为上一轮": "Rating previous reply",
+  "撤销上一轮反馈": "Undo previous vote",
   "再次点击可撤销": "Click again to undo",
   "判断正确": "Correct assessment",
   "历史反馈": "Past votes",

@@ -87,6 +87,9 @@ namespace WhaleBar {
                 while(Offset+prefix<end) {
                     int n=fs.Read(buffer,prefix,(int)Math.Min(65536,end-Offset-prefix));
                     if(n==0)break;
+                    // A log may grow after Poll() starts. Compare events with the
+                    // timestamp of the read that actually observed their bytes.
+                    var observed=DateTime.UtcNow;
                     int size=prefix+n, pos=0;
                     while(pos<size) {
                         int lf=Array.IndexOf<byte>(buffer,10,pos,size-pos);
@@ -97,7 +100,7 @@ namespace WhaleBar {
                             int start=pos;
                             if(length>=3 && buffer[pos]==239 && buffer[pos+1]==187 && buffer[pos+2]==191) {start+=3;length-=3;}
                             if(Kind!=Kind.Codex || Relevant(buffer,start,length,b.Intent.Enabled))
-                                Decoder.Line(Encoding.UTF8.GetString(buffer,start,length),now);
+                                Decoder.Line(Encoding.UTF8.GetString(buffer,start,length),observed);
                         }
                         skip=false; pos=lf+1;
                     }

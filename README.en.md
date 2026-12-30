@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">User guide (Chinese)</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">All releases</a>　·　<a href="docs/protocol.md">API integration</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">Report an issue</a></p>
 
+**[v2.0.1](https://github.com/KaCarl19/WhaleBar/releases/tag/v2.0.1) · Usage and feedback fixes**  WhaleBar counts matching OpenRouter and OpenTelemetry records once when it can verify the upstream ID, chat, model and usage. Conflicting model names keep reported charges out of price comparisons. Feedback for a previous reply is now labeled.
+
 **2.0 · What changed in this chat?** Click ⓘ to inspect routing evidence, compare reasoning with similar runs and see recent checks. Vote to flag a false alarm and click again to undo. WhaleBar also discovers Qwen Code and existing OpenTelemetry files. Shared processes stay separate. Hidden backends remain unverifiable.
 
 ## Try it in your browser

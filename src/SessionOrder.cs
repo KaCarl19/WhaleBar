@@ -15,7 +15,7 @@ namespace WhaleBar {
         internal static string[] ResourceKeys(IGrouping<string,Receipt>[] sessions,Snapshot snapshot,
             Dictionary<string,SessionUsage> usage,int sort,bool ascending) {
             var items=sessions.ToDictionary(g=>g.Key);
-            var extra=usage.Where(p=>!items.ContainsKey(p.Key) && (p.Value.Automatic || p.Value.Reading!=null)).Select(p=>p.Key).ToArray();
+            var extra=usage.Where(p=>!items.ContainsKey(p.Key) && p.Value.LiveResource).Select(p=>p.Key).ToArray();
             if(extra.Length==0)return sessions.Select(g=>g.Key).ToArray();
             // Live sessions without a receipt have no token rate or activity timestamp in this window.
             var keys=sessions.Select(g=>g.Key).Concat(extra).ToArray();

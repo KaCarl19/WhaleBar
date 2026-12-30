@@ -8,7 +8,7 @@ namespace WhaleBar {
     sealed partial class Float {
         sealed class ReviewCard {
             public Checkup Check;
-            public string Summary,Raw;
+            public string Summary,Raw,Conversation;
             public bool CanVote;
         }
         ReviewCard card;
@@ -61,7 +61,7 @@ namespace WhaleBar {
                             (c.Median==0?"":"  ("+((double)c.Reasoning/c.Median-1).ToString("+0%;-0%;0%")+")"));
                     }
                     if(c.FirstMs>0)lines.Add(L.T("首字延迟")+"  "+c.FirstMs+" ms"+
-                        (c.MedianMs>0?"  ·  "+L.T("同档中位数")+" "+c.MedianMs+" ms":""));
+                        (c.MedianMs>0?"  ·  "+L.T("同档中位数")+" "+c.MedianMs.ToString("0.#")+" ms":""));
                     if(c.Throughput>0)lines.Add(L.T("生成速度")+"  "+c.Throughput.ToString("0.#")+" tk/s"+
                         (c.MedianRate>0?"  ·  "+L.T("同档中位数")+" "+c.MedianRate.ToString("0.#")+" tk/s":""));
                     if(c.Lower || c.Slower || c.Concern)lines.Add(L.T("任务难度、网络和环境也会影响结果。"));
@@ -81,7 +81,7 @@ namespace WhaleBar {
             if(r.Evidence!="日志")Add("日志",r.Reported);
             Add("上游服务",c.Upstream);Add("上游型号",c.UpstreamModel);Add("上游 ID",c.UpstreamId);
             lines.Add(L.T("平台未公开的后端无法核实。"));
-            return visibleCards[r.Conversation]=new ReviewCard{Check=c,Raw=raw,Summary=string.Join("\n",lines),
+            return visibleCards[r.Conversation]=new ReviewCard{Check=c,Conversation=r.Conversation,Raw=raw,Summary=string.Join("\n",lines),
                 CanVote=analyze && !c.BlockInference && (alert==null || alert.At<c.At || alert.Label=="疑似降智")};
         }
         void SetSheet(int index,string text) {
@@ -100,20 +100,47 @@ namespace WhaleBar {
                 },on:sheet==index);
             }
         }
+        internal static bool VoteStillApplies(Checkup displayed,Checkup latest,Notice alert) =>
+            latest!=null && !latest.BlockInference && !latest.VoteFor.BlockInference &&
+            displayed.Run==latest.Run && displayed.Group==latest.Group &&
+            displayed.VoteFor.Id==latest.VoteFor.Id && displayed.VoteFor.Group==latest.VoteFor.Group &&
+            (alert==null || alert.At<latest.At || alert.Label=="疑似降智");
+        internal static bool CanUndoPrevious(Checkup displayed,Checkup latest,Checkup target,int choice,Notice alert) =>
+            latest?.DismissedTarget!=null && !latest.BlockInference && !latest.DismissedTarget.BlockInference &&
+            displayed.Run==latest.Run && displayed.Group==latest.Group &&
+            target.Id==latest.DismissedTarget.Id && target.Group==latest.DismissedTarget.Group &&
+            latest.DismissedTarget.Vote==choice && (alert==null || alert.At<latest.At);
         void DrawVotes(Graphics g,int x,int width) {
-            var check=card.Check;
+            var opened=card;
+            var check=opened.Check.VoteFor;
             int current=prefs.Reviews.FirstOrDefault(v=>v.Id==check.Id)?.Choice??0;
             string[] options={L.T("判断正确"),L.T("误报"),L.T("确实变差"),L.T("任务变简单")};
             int step=Math.Min(44,(H-150)/4);
+            void Submit(Checkup target,int choice,bool undoOnly=false) {
+                if(card!=opened || !prefs.Analyze || !data.Checks.TryGetValue(opened.Conversation,out var fresh)) {
+                    DismissInfo();return;
+                }
+                var alert=Alert(opened.Conversation);
+                bool undo=CanUndoPrevious(opened.Check,fresh,target,choice,alert) &&
+                    prefs.Reviews.Any(v=>v.Id==target.Id && v.Choice==choice);
+                if(!undo && (undoOnly || !VoteStillApplies(opened.Check,fresh,alert))) {
+                    DismissInfo();return;
+                }
+                prefs.Reviews=Calibration.Toggle(prefs.Reviews,undo?fresh.DismissedTarget:fresh.VoteFor,choice,DateTime.UtcNow);
+                Save();Tick();Invalidate();
+            }
             for(int i=0;i<options.Length;i++) {
                 int choice=i+1;
-                ButtonAt(g,options[i],x+14,InfoTop+i*step,width-28,step-6,()=>{
-                    prefs.Reviews=Calibration.Toggle(prefs.Reviews,check,choice,DateTime.UtcNow);
-                    Save();Tick();Invalidate();
-                },on:current==choice);
+                ButtonAt(g,options[i],x+14,InfoTop+i*step,width-28,step-6,()=>Submit(check,choice),on:current==choice);
             }
             int y=InfoTop+4*step;
-            Label(g,L.T("再次点击可撤销"),x+12,y,width-24,23,12,Sub,false,1);
+            string prompt=opened.Check.FeedbackTarget==null?L.T("再次点击可撤销"):
+                L.T("反馈对象为上一轮")+" · "+TimeBJ(check.At);
+            Label(g,prompt,x+12,y,width-24,23,12,Sub,false,1);
+            var previous=opened.Check.DismissedTarget;
+            if(previous!=null && prefs.Reviews.Any(v=>v.Id==previous.Id && v.Choice==previous.Vote))
+                ButtonAt(g,L.T("撤销上一轮反馈")+" · "+TimeBJ(previous.At),x+14,y+49,width-28,26,
+                    ()=>Submit(previous,previous.Vote,true));
             Label(g,L.T("历史反馈")+" "+check.Reviews+"  ·  "+L.T("低推理阈值")+" "+check.Threshold.ToString("0%"),
                 x+8,y+24,width-16,23,11.5f,Sub,false,1);
         }

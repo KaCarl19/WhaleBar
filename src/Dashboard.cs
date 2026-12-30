@@ -81,7 +81,7 @@ namespace WhaleBar {
             }
             sessions=OrderThreads(sessions,data,usage,prefs.SortIndex,prefs.SortAscending);
             resourceSessions=selected==""?ResourceKeys(sessions,data,usage,prefs.SortIndex,prefs.SortAscending):
-                CurrentUsage!=null && (focus.Length>0 || CurrentUsage.Automatic || CurrentUsage.Reading!=null)?new[]{selected}:Array.Empty<string>();
+                CurrentUsage!=null && (focus.Length>0 || CurrentUsage.LiveResource)?new[]{selected}:Array.Empty<string>();
             focusTotal=focus.Sum(r=>r.Total);
             focusInput=focus.Sum(r=>r.Input);
             recentAlert=data.Alerts.Values.Where(n=>n.Label!="自检存疑" && n.At>data.At.AddSeconds(-18) && n.At<=data.At &&

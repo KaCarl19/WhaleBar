@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">完整使用指南</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">历史版本</a>　·　<a href="docs/protocol.md">API 接入</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">反馈问题</a></p>
 
+**[v2.0.1](https://github.com/KaCarl19/WhaleBar/releases/tag/v2.0.1) · 用量与反馈修正**　当有明确的上游编号且会话、模型和用量吻合时，OpenRouter 和 OpenTelemetry 记录只计一次。型号冲突时保留实扣，暂停价差对比。纠错反馈会标明是否针对上一轮。
+
 **2.0 · 这条对话怎么了？** 点会话右侧的 ⓘ，看当前模型的依据、相似任务的推理量和最近的验证结果。点「反馈」可以纠正误报，再点一次撤销。自动发现新增千问 Code 和已有的 OpenTelemetry 文件。共享进程单列，平台隐藏的后端仍无法核实。
 
 ## 先玩一下

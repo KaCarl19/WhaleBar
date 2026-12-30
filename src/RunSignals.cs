@@ -11,14 +11,20 @@ namespace WhaleBar {
         public string Run,Family;
         public bool Error;
         static readonly Regex validation=new Regex(
-            @"(?:^|(?:&&|;|\|\|)\s*|\s-(?:c|command)\s+['""]?)(?:dotnet(?:\.exe)?\s+(?<type>test|build)|(?:npm|pnpm|yarn|cargo|go)\s+(?:run\s+)?(?<type>test|build|check|lint)|(?:python3?(?:\.exe)?\s+-m\s+)?(?<type>pytest|unittest)|(?<type>msbuild|tsc|vitest|jest|eslint))\b",
+            @"^(?:(?:[^\r\n]*[\\/])?(?:pwsh|powershell|bash|sh)(?:\.exe)?[""']?\s+(?:-(?:NoProfile|NonInteractive)\s+)*-(?:c|command)\s+['""]?)?(?:dotnet(?:\.exe)?\s+(?<type>test|build)|(?:npm|pnpm|yarn|cargo|go)\s+(?:run\s+)?(?<type>test|build|check|lint)|(?:python3?(?:\.exe)?\s+-m\s+)?(?<type>pytest|unittest)|(?<type>msbuild|tsc|vitest|jest|eslint))\b",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(30));
         static string Category(object raw) {
             string cmd=raw as string;
-            if(raw is object[] parts)cmd=string.Join(" ",parts.Take(8).OfType<string>());
-            if(string.IsNullOrEmpty(cmd))return "";
+            if(raw is object[] parts) {
+                if(parts.Length>64 || parts.Any(x=>!(x is string)))return "";
+                cmd=string.Join(" ",parts.Cast<string>());
+            }
+            // A compound shell invocation exposes only its final exit status.
+            // Never assign that status to a test occurring somewhere in the script.
+            if(string.IsNullOrWhiteSpace(cmd) || cmd.Length>2048 ||
+                cmd.IndexOfAny(new[]{';','&','|','\r','\n','\x60','$','(',')'})>=0)return "";
             try {
-                var m=validation.Match(cmd.TrimStart(),0,Math.Min(512,cmd.TrimStart().Length));
+                var m=validation.Match(cmd.TrimStart().TrimStart('"','\''));
                 return m.Success?m.Groups["type"].Value.ToLowerInvariant():"";
             } catch(RegexMatchTimeoutException){return "";}
         }
@@ -53,7 +59,9 @@ namespace WhaleBar {
         void ClaudeCalls(Receipt r,Obj message) {
             if(r.Id=="" || !message.TryGetValue("content",out var body) || !(body is object[] blocks))return;
             foreach(var block in blocks.OfType<Obj>().Where(b=>b.Str("type")=="tool_use" && b.Str("id")!="")) {
-                string family=block.Str("name")=="Bash"?Outcome.Command(block.Map("input")):"";
+                bool shell=block.Str("name")=="Bash";
+                string family=shell?Outcome.Command(block.Map("input")):"";
+                if(shell && family=="")continue;
                 if(pendingTools.Count>=256)pendingTools.Remove(pendingTools.First().Key);
                 pendingTools[r.Session+"\n"+block.Str("id")]=Tuple.Create(r.RunKey,family, r.At);
             }

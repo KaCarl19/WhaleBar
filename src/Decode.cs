@@ -223,6 +223,7 @@ namespace WhaleBar {
                                 string name=tag.Trim();
                                 if(Regex.IsMatch(name,@"^[a-zA-Z]+$") && Enum.TryParse(name,true,out Signal value))signals|=value;
                             }
+                            r.CorrectiveInput=(signals&Signal.Correct)!=0;
                             book.Intent.Add(r.Conversation,at,signals);
                         }
                         if(r.Valid && d.Map("quota") is Obj q && q.Str("id")!="") {

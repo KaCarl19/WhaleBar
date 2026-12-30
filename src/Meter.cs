@@ -14,7 +14,7 @@ namespace WhaleBar {
         public bool? Ultracode,Persistent;
         public int Pid;
         public long? ThreadTotal;
-        public bool Restricted,ModelConflict;
+        public bool Restricted,ModelConflict,CorrectiveInput;
         public long Input, Output, Write;
         public long? Cached, Thinking, HourWrite;
         public decimal? Charge;
@@ -28,7 +28,8 @@ namespace WhaleBar {
         public bool Valid => Id!="" && Session!="" && Provider!="" && At!=default && Input>=0 && Output>=0 &&
             Input<=10000000000 && Output<=10000000000 && !(Cached<0 || Thinking<0 || Charge<0 || HourWrite<0) &&
             Write>=0 && Write<=Input && !(HourWrite>Write) && (Cached??0)<=Input-Write && !(Thinking>Output);
-        public decimal? Estimate => Restricted?null:Rates.Estimate(this);
+        public decimal? Estimate => Restricted || ModelConflict ||
+            Returned!="" && Reported!="" && Returned!=Reported?null:Rates.Estimate(this);
         public bool Comparable => Returned!="" && (Tier=="standard" || Provider=="deepseek" && (Tier=="peak" || Tier=="offpeak")) && Charge.HasValue && Estimate>0 &&
             (Billing=="api" || Billing=="subscription");
         public Receipt Copy() => (Receipt)MemberwiseClone();
@@ -198,16 +199,22 @@ namespace WhaleBar {
             if(!r.Valid) { Invalid++; return; }
             if(archived.Contains(r.Key))return;
             if(log.TryGetValue(r.Key,out var old)) {
+                // Make the native conversation (and its turn) canonical regardless
+                // of file enumeration order. Response IDs are provider-scoped.
+                int Rank(Receipt x)=>x.Source.StartsWith("OTel · ",StringComparison.Ordinal)?0:
+                    x.Source==x.Provider?1:2;
+                if(Rank(r)>Rank(old)){var other=old;old=r;r=other;log[old.Key]=old;}
                 bool newTrace=r.Source.StartsWith("OTel · ",StringComparison.Ordinal);
                 bool oldTrace=old.Source.StartsWith("OTel · ",StringComparison.Ordinal);
                 if(oldTrace!=newTrace) {
                     // Prefer the native ledger in either arrival order. Never sum overlapping spans.
                     var trace=newTrace?r:old;
                     var native=newTrace?old:r;
+                    if(trace.Session!=native.Session){Conflicts++;return;}
                     var joined=native.Copy();
                     joined.ModelConflict|=trace.ModelConflict || trace.Returned!="" && native.Returned!="" && trace.Returned!=native.Returned;
                     if(trace.Input!=native.Input || trace.Output!=native.Output || joined.ModelConflict)Conflicts++;
-                    else if(native.Session==trace.Session)joined.Returned=native.Returned.Or(trace.Returned);
+                    else joined.Returned=native.Returned.Or(trace.Returned);
                     log[r.Key]=joined;return;
                 }
                 if(old.Source==r.Source && old.Conversation!=r.Conversation) {
@@ -217,10 +224,31 @@ namespace WhaleBar {
                     return;
                 }
                 if(old.Input!=r.Input || old.Output!=r.Output) { Conflicts++; return; }
-                if(old.Returned!="" && r.Returned!="" && old.Returned!=r.Returned ||
-                   old.Upstream!="" && r.Upstream!="" && old.Upstream!=r.Upstream) {
-                    if(!old.ModelConflict)Conflicts++;
-                    var flagged=old.Copy();flagged.ModelConflict=true;log[r.Key]=flagged;return;
+                bool differentModel=old.Returned!="" && r.Returned!="" && old.Returned!=r.Returned ||
+                    old.Reported!="" && r.Reported!="" && old.Reported!=r.Reported ||
+                    old.Upstream!="" && r.Upstream!="" && old.Upstream!=r.Upstream;
+                if(old.Session!=r.Session) {
+                    // An alias for the same request can fill a missing response name only
+                    // if the caller and native trace agree about the account and request.
+                    if(differentModel || r.ModelConflict || old.Charge.HasValue && r.Charge.HasValue &&
+                       (old.Charge!=r.Charge || old.Unit!=r.Unit))Conflicts++;
+                    else if(old.Returned=="" && r.Returned!="" && old.Requested!="" && old.Requested==r.Requested &&
+                            old.Scope!="" && old.Scope==r.Scope && (old.Reported=="" || old.Reported==r.Returned)) {
+                        var alias=old.Copy();alias.Returned=r.Returned;log[old.Key]=alias;
+                    }
+                    return;
+                }
+                // A higher-priority source can replace the display row. Keep observed
+                // charges and previous conflicts independently of model selection.
+                if(r.ModelConflict || differentModel || !old.Charge.HasValue && r.Charge.HasValue) {
+                    var kept=old.Copy();
+                    if(differentModel && !old.ModelConflict && !r.ModelConflict)Conflicts++;
+                    kept.ModelConflict|=differentModel || r.ModelConflict;
+                    if(!old.Charge.HasValue && r.Charge.HasValue) {
+                        kept.Charge=r.Charge;kept.Billing=r.Billing;kept.Tier=r.Tier;
+                    }
+                    log[old.Key]=old=kept;
+                    if(differentModel)return;
                 }
                 if(old.Charge.HasValue && r.Charge.HasValue && (old.Charge!=r.Charge || old.Unit!=r.Unit) ||
                    old.Cached.HasValue && r.Cached.HasValue && old.Cached!=r.Cached ||
@@ -232,6 +260,7 @@ namespace WhaleBar {
                 copy.GenerationMs=old.GenerationMs==0?r.GenerationMs:old.GenerationMs;
                 copy.TurnIndex=old.TurnIndex==0?r.TurnIndex:old.TurnIndex;
                 copy.Ultracode=old.Ultracode??r.Ultracode;copy.Persistent=old.Persistent??r.Persistent;
+                copy.CorrectiveInput|=r.CorrectiveInput;
                 copy.Restricted|=r.Restricted;
                 if(r.Conversation==old.Conversation)copy.Title=r.Title.Or(old.Title);
                 copy.Returned=old.Returned.Or(r.Returned);
@@ -245,9 +274,6 @@ namespace WhaleBar {
                     copy.ThreadTotal=old.ThreadTotal??r.ThreadTotal;
                 }
                 copy.Billing=old.Billing.Or(r.Billing);copy.Tier=old.Tier.Or(r.Tier);
-                if(!old.Charge.HasValue && r.Charge.HasValue) {
-                    copy.Charge=r.Charge;copy.Billing=r.Billing;copy.Tier=r.Tier;
-                }
                 if(!copy.Valid){Conflicts++;return;}
                 log[r.Key]=copy;
                 return;
@@ -258,8 +284,34 @@ namespace WhaleBar {
             if(q.Used<0 || double.IsNaN(q.Used) || double.IsInfinity(q.Used) || q.Window<0 || q.Reset<0 || q.Reset>253402300799L) {Invalid++;return;}
             quotas[q.Pool+"\n"+q.At.Ticks]=q;
         }
+        // Only a confirmed same-session upstream response ID can link an
+        // unbilled trace to a gateway receipt. Never infer a link from counts.
+        HashSet<string> TraceMirrors(DateTime? retiringBefore=null) {
+            var mirrors=new HashSet<string>();
+            if(Evidence.Count==0)return mirrors;
+            foreach(var gateway in log.Values) {
+                if(gateway.Provider!="openrouter" || gateway.Source.StartsWith("OTel · ",StringComparison.Ordinal) ||
+                   !Evidence.TryGetValue(ModelEvidence.Key(gateway),out var proof) ||
+                   string.IsNullOrEmpty(proof.UpstreamId) || ModelEvidence.Conflicting(this,gateway,DateTime.MaxValue))continue;
+                string host=proof.Provider.ToLowerInvariant();
+                if(!log.TryGetValue(host+"\n"+proof.UpstreamId,out var trace) ||
+                   trace.Source!="OTel · "+host || trace.Session!=gateway.Session || trace.ModelConflict || trace.Charge.HasValue ||
+                   trace.Input!=gateway.Input || trace.Output!=gateway.Output ||
+                   Math.Abs((trace.At-gateway.At).TotalMinutes)>5 ||
+                   trace.Returned=="" || proof.Model!=trace.Returned && proof.Model!=host+"/"+trace.Returned)continue;
+                if(!retiringBefore.HasValue || gateway.At<retiringBefore || trace.At<retiringBefore || proof.At<retiringBefore)
+                    mirrors.Add(trace.Key);
+            }
+            return mirrors;
+        }
         public void Trim(DateTime now) {
             var cut=now.AddHours(-6);
+            // Do not add a suppressed trace to the cumulative total when its
+            // gateway receipt or binding ages out first.
+            foreach(var key in TraceMirrors(cut)) {
+                log.Remove(key);
+                if(archived.Count<100000)archived.Add(key);else Partial=true;
+            }
             foreach(var k in Readings.Where(x=>!x.Value.Fresh(now)).Select(x=>x.Key).ToArray())Readings.Remove(k);
             foreach(var k in Notices.Where(x=>x.Value.At<cut).Select(x=>x.Key).ToArray())Notices.Remove(k);
             if(Notices.Count>4096)foreach(var k in Notices.Values.OrderByDescending(x=>x.At).Skip(4096).ToArray())Notices.Remove(k.Key);
@@ -284,8 +336,9 @@ namespace WhaleBar {
         }
         public int Suppressed {get;private set;}
         public Receipt[] Records() {
-            Suppressed=0;
-            var rows=log.Values.OrderByDescending(r=>r.At);
+            var mirrors=TraceMirrors();
+            Suppressed=mirrors.Count;
+            var rows=log.Values.Where(r=>mirrors.Count==0 || !mirrors.Contains(r.Key)).OrderByDescending(r=>r.At);
             if(!log.Values.Any(r=>r.FallbackFor!=""))return rows.ToArray();
             var native=new HashSet<string>(log.Values.Where(r=>r.Source!="CC Switch").Select(r=>r.Source));
             var sdk=new HashSet<string>(log.Values.Where(r=>r.Source=="Cline" && r.FallbackFor=="").Select(r=>r.Session));

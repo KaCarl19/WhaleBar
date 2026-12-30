@@ -48,11 +48,12 @@ namespace WhaleBar {
         void BeginPanelResize(Point at) {
             sortOpen=false;resizeEdge=ResizeEdge(at);
             resizeBounds=Bounds;resizeWork=Screen.FromRectangle(Bounds).WorkingArea;
-            resizeStart=Cursor.Position.Y;Capture=true;Cursor=Cursors.SizeNS;
+            // Use the event position, since the cursor may already have moved on.
+            resizeStart=PointToScreen(at).Y;Capture=true;Cursor=Cursors.SizeNS;
             Invalidate();
         }
-        void ResizePanel() {
-            int delta=Cursor.Position.Y-resizeStart;
+        void ResizePanel(Point location) {
+            int delta=PointToScreen(location).Y-resizeStart;
             int raw=resizeBounds.Height+resizeEdge*delta;
             int max=resizeEdge>0?resizeWork.Bottom-resizeBounds.Top:resizeBounds.Bottom-resizeWork.Top;
             int height=Math.Max(MinimumPanel,Math.Min((int)(max/dpi),(int)Math.Round(raw/dpi)));

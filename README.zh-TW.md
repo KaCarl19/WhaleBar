@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">使用指南（簡中）</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">歷史版本</a>　·　<a href="docs/protocol.md">串接 API</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">回報問題</a></p>
 
+**[v2.0.1](https://github.com/KaCarl19/WhaleBar/releases/tag/v2.0.1) · 用量與回饋修正**　上游編號、對話、模型及用量吻合時，OpenRouter 與 OpenTelemetry 的紀錄只計一次。型號有衝突時保留實際費用，暫停價差比較。回饋若針對上一輪，畫面會明確標示。
+
 **2.0 · 這段對話怎麼了？** 按對話右側的 ⓘ，查看模型的判斷依據、相似任務的推理量和近期驗證結果。在「回饋」標記誤報，再按一次即可復原。新增自動偵測 Qwen Code 與現有 OpenTelemetry 檔案。共用程序另列，平台未公開的後端仍無法核實。
 
 ## 先試試看

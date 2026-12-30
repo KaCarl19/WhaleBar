@@ -276,7 +276,7 @@ namespace WhaleBar {
             base.OnMouseMove(e);
             var previous=mouse;mouse=MainPoint(e.Location);
             if(infoGrab.HasValue && Capture){DragInfoScroll(mouse);return;}
-            if(resizeEdge!=0){ResizePanel();return;}
+            if(resizeEdge!=0){ResizePanel(e.Location);return;}
             if(dragChannel>=0 && Capture){MoveColor(mouse.X/dpi);return;}
             if(drag.HasValue && Capture) {
                 int x=Cursor.Position.X-drag.Value.X,y=Cursor.Position.Y-drag.Value.Y;
@@ -315,7 +315,7 @@ namespace WhaleBar {
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
             if(e.Button==MouseButtons.Left && infoGrab.HasValue){infoGrab=null;Capture=false;return;}
-            if(e.Button==MouseButtons.Left && resizeEdge!=0){ResizePanel();EndPanelResize();Capture=false;return;}
+            if(e.Button==MouseButtons.Left && resizeEdge!=0){ResizePanel(e.Location);EndPanelResize();Capture=false;return;}
             if(e.Button==MouseButtons.Left && dragChannel>=0){EndColorDrag();Capture=false;return;}
             if(e.Button!=MouseButtons.Left || !drag.HasValue)return;
             var target=pressed;pressed=null;drag=null;Capture=false;

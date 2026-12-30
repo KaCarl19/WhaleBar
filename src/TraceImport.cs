@@ -15,7 +15,12 @@ namespace WhaleBar {
             if(r.ModelConflict || r.Returned!="" && r.Reported!="" && r.Returned!=r.Reported)return true;
             if(!book.Evidence.TryGetValue(Key(r),out var proof) || proof.At>now)return false;
             return proof.Conflict || r.Upstream!="" && r.Upstream!=proof.Provider ||
-                r.Returned!="" && proof.Model!=r.Returned;
+                r.Returned.Or(r.Reported)!="" && proof.Model!=r.Returned.Or(r.Reported);
+        }
+        internal static string Identity(Book book,Receipt r,DateTime now) {
+            if(book!=null && book.Evidence.TryGetValue(Key(r),out var proof) && proof.At<=now && !proof.Conflict)
+                return proof.Provider+"\n"+proof.Model;
+            return r.Upstream==""?"":r.Upstream+"\n";
         }
         public static void Record(Book book,Obj d,DateTime at) {
             string name=d.Str("provider"),sid=d.Str("session"),id=d.Str("id");
@@ -27,6 +32,10 @@ namespace WhaleBar {
                     prior.UpstreamId!="" && d.Str("upstream_id")!="" && prior.UpstreamId!=d.Str("upstream_id")) {
                     if(!prior.Conflict)book.Conflicts++;
                     prior.Conflict=true;
+                } else if(!prior.Conflict && prior.UpstreamId=="" && d.Str("upstream_id")!="") {
+                    // Metadata can arrive in stages. Never overwrite an existing ID.
+                    prior.UpstreamId=d.Str("upstream_id");
+                    if(at>prior.At)prior.At=at;
                 }
                 return;
             }
@@ -108,7 +117,9 @@ namespace WhaleBar {
                     if(sessionId=="" || id=="" || !Regex.IsMatch(provider,@"^[a-z0-9][a-z0-9_.-]{0,47}$"))continue;
                     if(!long.TryParse(span.Str("endTimeUnixNano"),NumberStyles.None,CultureInfo.InvariantCulture,out var nanos))continue;
                     var at=DateTimeOffset.FromUnixTimeMilliseconds(nanos/1000000).UtcDateTime;
-                    if(at<=now.AddHours(-6) || at>now)continue;
+                    // now can be the start of a long scan. Keep near-future receipts
+                    // for the next snapshot instead of advancing past them forever.
+                    if(at<=now.AddHours(-6) || at>now.AddMinutes(1))continue;
                     var r=new Receipt{Source="OTel · "+provider,Provider=provider,Session=sessionId,Id=id,At=at,
                         Input=SpanNumber(attrs,"usage.input_tokens")??-1,Output=SpanNumber(attrs,"usage.output_tokens")??-1,
                         Cached=SpanNumber(attrs,"usage.cache_read.input_tokens"),Thinking=SpanNumber(attrs,"usage.reasoning.output_tokens"),

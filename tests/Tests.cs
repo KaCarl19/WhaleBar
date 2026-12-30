@@ -926,6 +926,175 @@ namespace WhaleBar {
                 shared.Values.SelectMany(x=>x.Shared).Distinct().Single().Bytes==120,"shared PID never a dedicated measurement");
             host.Started=Now;Check(SessionUsage.Collect(s).Count==0,"reject worker PID reuse");
         }
+        static void ReviewCases() {
+            var failures=new System.Collections.Generic.List<string>();
+            void Verify(bool ok,string label) {
+                if(!ok)failures.Add(label);else Check(true,label);
+            }
+            Receipt Row(int i)=>new Receipt{Source="openai",Provider="openai",Session="fixture",Id="r"+i,
+                At=Now.AddMinutes(-2-i*2),Returned="gpt-6.3-astra",Mode="high",Input=400,Output=2250,Thinking=2000,
+                Cached=0,Tier="standard",Billing="api"};
+            Checkup Latest(Book b)=>Inspect(b).Checks.Values.Single();
+            var mixed=new Book();
+            var first=Row(0);first.Charge=.1m;mixed.Add(first);
+            var conflicting=first.Copy();conflicting.Returned="other";mixed.Add(conflicting);
+            Verify(Latest(mixed).Conflict && Comparison.Group(mixed.Records(),Now).Single().Pairs==0 &&
+                mixed.Records().Single().Charge==.1m,"price: conflicting response must not produce a price comparison");
+            foreach(bool reverse in new[]{false,true}) {
+                var native=Row(0);native.Source="Codex";native.Turn="task";
+                var secondary=Row(0);secondary.Session="another";secondary.Persistent=true;secondary.FirstMs=123;
+                secondary.Ultracode=true;secondary.TurnIndex=20;secondary.Configured="private";secondary.Charge=.20m;
+                var join=new Book();
+                join.Add(reverse?secondary:native);join.Add(reverse?native:secondary);
+                var only=join.Records().Single();
+                Verify(only.Source=="Codex" && only.Turn=="task" && only.Persistent==null && only.FirstMs==0 &&
+                    only.Configured=="" && only.Charge==null,"identity: session metadata or charge moved to unrelated session "+reverse);
+                var foreignTrace=secondary.Copy();foreignTrace.Source="OTel · openai";foreignTrace.Returned="foreign";
+                join=new Book();join.Add(reverse?native:foreignTrace);join.Add(reverse?foreignTrace:native);
+                Verify(!Latest(join).Conflict && join.Records().Single().Returned==native.Returned,
+                    "trace: mismatched session sets false model conflict "+reverse);
+            }
+            foreach(bool reverse in new[]{false,true}) {
+                var native=Row(0);native.Source="Codex";native.Turn="native";
+                var billed=Row(0);billed.Charge=.05m;billed.Returned="other";
+                var ledger=new Book();
+                ledger.Add(reverse?native:billed);ledger.Add(reverse?billed:native);
+                var row=ledger.Records().Single();
+                Verify(row.Source=="Codex" && row.ModelConflict && row.Estimate==null && row.Charge==.05m,
+                    "merge: keep paid usage even if models disagree "+reverse);
+                billed.Session="foreign";ledger=new Book();
+                ledger.Add(reverse?native:billed);ledger.Add(reverse?billed:native);
+                row=ledger.Records().Single();
+                Verify(!row.ModelConflict && row.Charge==null && row.Returned==native.Returned,
+                    "merge: unrelated API model disagreement blocked "+reverse);
+            }
+            var preferred=Row(0);preferred.Source="Codex";
+            mixed.Add(preferred);
+            Verify(mixed.Records().Single().ModelConflict && mixed.Records().Single().Charge==.1m &&
+                mixed.Records().Single().Estimate==null,"merge: native promotion retains conflict and cost");
+            var local=Row(0);local.Source=local.Provider="ollama";local.Mode="";local.GenerationMs=3000;local.FirstMs=712;
+            var standalone=new Book();standalone.Add(local);
+            Verify(Latest(standalone).Throughput==750 && Latest(standalone).FirstMs==712 &&
+                !Latest(standalone).Comparable,"timing: observed speed hidden without effort label");
+            var rates=new Book();var delays=new Book();var routed=new Book();
+            for(int i=0;i<=6;i++) {
+                var speed=Row(i);speed.GenerationMs=i==0?90000:i<=3?225000:25000;rates.Add(speed);
+                var wait=Row(i);wait.FirstMs=i==0?4800:i<=3?1000:2000;delays.Add(wait);
+                var relay=Row(i);relay.Source=relay.Provider="openrouter";relay.Returned="";relay.Requested="auto";
+                routed.Add(relay);
+                routed.Evidence[ModelEvidence.Key(relay)]=new ModelEvidence{At=relay.At,Provider="Host",Model=i==0?"B":"A",UpstreamId=""};
+            }
+            Verify(Latest(rates).MedianRate==50 && !Latest(rates).Slower,"median: 25 tk/s vs median 50 incorrectly slow");
+            Verify(Latest(delays).MedianMs==1500 && Latest(delays).Slower,"median: 4800 ms vs median 1500 incorrectly normal");
+            Verify(Latest(routed).Baseline==0,"baseline: upstream A and B grouped under same alias");
+            var relayRow=routed.Records().First();relayRow.Reported="A";
+            Verify(Latest(routed).Conflict && Latest(routed).BlockInference,"routing: upstream B conflicts with log A");
+            var commands=new Book();var cd=new Decode(commands,Kind.Codex,"c.jsonl");
+            foreach(var command in new[]{"dotnet test && rg absent","pytest || true","echo 'ok; npm test'","npm test | tee log"}) {
+                cd.Line(Line("event_msg",new{type="exec_command_end",call_id=command,command,turn_id="t",exit_code=1}),Now);
+            }
+            Verify(commands.Outcomes.Count==0,"commands: shell chain exit attributed to test");
+            var shell=new Book();var claude=new Decode(shell,Kind.Claude,"s.jsonl");
+            foreach(string command in new[]{"rg missing","dotnet test && rg none"}) {
+                claude.Line(Json.Serialize(new{timestamp=Now.ToString("o"),type="assistant",sessionId="s",
+                    message=new{id=command,model="claude",usage=new{input_tokens=1,output_tokens=1},
+                        content=new[]{new{type="tool_use",name="Bash",id=command,input=new{command}}}}}),Now);
+                claude.Line(Json.Serialize(new{timestamp=Now.ToString("o"),type="user",sessionId="s",message=new{role="user",
+                    content=new[]{new{type="tool_result",tool_use_id=command,is_error=true,content="you forgot"}}}}),Now);
+            }
+            Verify(shell.Outcomes.Count==0 && shell.Intent.Snapshot(Now).Count==0,"Claude: ignore ambiguous shell results");
+            var reverseOrder=new Book();var replay=new Decode(reverseOrder,Kind.Inbox,"api");
+            for(int i=0;i<=7;i++)replay.Line(Json.Serialize(new{v=1,provider="openai",id="t"+i,session="chat",
+                at=Now.AddMinutes(-1-i*2).ToString("o"),response_model="test",effort="high",input=9,output=3000,
+                task_signals=i<=1?"correct":"complex",reasoning=i==1||i==2?100:2000}),Now);
+            Verify(Inspect(reverseOrder).Alerts.Values.Any(a=>a.Label=="疑似降智"),
+                "feedback: late history must resolve follow-up category by event time");
+            var tagged=new Book();var d=new Decode(tagged,Kind.Inbox,"api");
+            for(int i=7;i>=0;i--)d.Line(Json.Serialize(new{v=1,provider="openai",id="t"+i,session="chat",
+                at=Now.AddMinutes(-1-i*2).ToString("o"),response_model="test",effort="high",input=9,output=3000,
+                task_signals=i<=1?"correct":"chat",reasoning=i==1||i==2?100:2000}),Now);
+            Verify(Inspect(tagged).Alerts.Values.Any(a=>a.Label=="疑似降智"),"feedback: API correct tags cannot trigger paired alert");
+            var b=new Book();
+            for(int i=7;i>=0;i--){var obs=Row(i);obs.Thinking=i==1?560:i==0?400:2000;b.Add(obs);}
+            var latest=Latest(b);var k=b.Records()[0].Conversation;
+            b.Intent.Add(k,Now.AddMinutes(-3),Signal.Correct);b.Intent.Add(k,Now.AddMinutes(-1),Signal.Correct);
+            var training=Enumerable.Range(1,3).Select(i=>new HealthVote{Id=Convert.ToBase64String(Enumerable.Repeat((byte)i,32).ToArray()),
+                Choice=3,Group=latest.Group,When=Now.AddMinutes(i==3?-3:-40).Ticks}).ToArray();
+            Verify(Inspect(b,training).Alerts.Count==0,"feedback: new vote retroactively reclassifies previous response");
+            var active=new Snapshot{At=Now,Clients=new[]{new Client{Id=31,Name="worker",Started=Now.AddMinutes(-1)}}};
+            foreach(string sid in new[]{"a","b"})active.Readings["local\n"+sid]=new TaskReading{
+                Pid=31,At=Now,Start=Now.AddSeconds(-1),Bytes=30,Dedicated=true,Provider="local"};
+            var usage=SessionUsage.Collect(active);
+            Verify(Float.ResourceKeys(Array.Empty<IGrouping<string,Receipt>>(),active,usage,0,false).Length==2 &&
+                usage.Values.All(x=>x.GroupOnly && x.SortBytes==null),"resources: shared worker rows vanish before first token");
+            var otel=new Book();
+            var dt=Now.AddMilliseconds(25);
+            object Tag(string key,string value)=>new{key="gen_ai."+key,value=new{stringValue=value}};
+            var span=new{kind=3,endTimeUnixNano=(new DateTimeOffset(dt).ToUnixTimeMilliseconds()*1000000).ToString(),
+                attributes=new[]{Tag("operation.name","chat"),Tag("provider.name","openai"),Tag("conversation.id","a"),
+                    Tag("response.id","id"),new{key="gen_ai.usage.input_tokens",value=new{intValue=10}},
+                    new{key="gen_ai.usage.output_tokens",value=new{intValue=20}}}};
+            new Decode(otel,Kind.Trace,"traces.jsonl").Line(Json.Serialize(new{resourceSpans=new[]{new{scopeSpans=new[]{new{spans=new[]{span}}}}}}),Now);
+            Verify(otel.Records().Length==1 && otel.Totals(otel.Records(),Now).Count==0 &&
+                otel.Totals(otel.Records(),dt).Values.Single().Value==30,"scan: trace arriving 25 ms into the scan is dropped");
+            foreach(bool reverse in new[]{false,true}) {
+                var gateway=Row(1);gateway.Source=gateway.Provider="openrouter";gateway.Id="gen";gateway.Charge=.05m;
+                var trace=Row(1);trace.Source="OTel · openai";trace.At=trace.At.AddSeconds(1);
+                var ledger=new Book();ledger.Add(reverse?trace:gateway);ledger.Add(reverse?gateway:trace);
+                Verify(ledger.Records().Length==2,"equivalent usage alone cannot link requests");
+                var proof=new ModelEvidence{At=trace.At,Provider="OpenAI",Model=gateway.Returned,UpstreamId=trace.Id};
+                ledger.Evidence[ModelEvidence.Key(gateway)]=proof;
+                Verify(ledger.Records().Single().Charge==gateway.Charge && ledger.Suppressed==1,"explicit upstream trace mirrored "+reverse);
+                var pi=gateway.Copy();pi.Source="Pi";pi.Charge=null;
+                ledger.Add(pi);
+                var kept=ledger.Records().Single();
+                Verify(kept.Source=="Pi" && kept.Charge==gateway.Charge && ledger.Suppressed==1,
+                    "gateway: native source does not revive trace "+reverse);
+                proof.Conflict=true;
+                Verify(ledger.Records().Length==2,"do not collapse conflicting evidence");
+                proof.Conflict=false;
+                ledger.Trim(gateway.At.AddHours(6).AddMilliseconds(50));
+                Verify(ledger.Records().Length==0,"aging out never revives a mirrored trace");
+            }
+            var parts=new Book();
+            var partial=new Decode(parts,Kind.Inbox,"gateway.jsonl");
+            void AddProof(string id)=>partial.Line(Json.Serialize(new{v=1,method="model/evidence",provider="openrouter",
+                id="g",session="fixture",model="m",upstream_provider="OpenAI",upstream_id=id,at=Now.AddSeconds(-1).ToString("o")}),Now);
+            AddProof("");AddProof("u");AddProof("");
+            Verify(parts.Evidence.Values.Single().UpstreamId=="u" && parts.Conflicts==0,"proof: fill a missing upstream ID");
+            AddProof("other");
+            Verify(parts.Evidence.Values.Single().Conflict && parts.Evidence.Values.Single().UpstreamId=="u" &&
+                parts.Conflicts==1,"proof: do not replace a conflicting upstream ID");
+            var current=Latest(delays);
+            var plain=Row(0);
+            var oldKey=string.Join("\n",plain.Source,plain.Provider,plain.Model,plain.Evidence,plain.Mode,plain.Tier,plain.Billing,"0/0///0");
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                Verify(current.Group==Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(oldKey))),
+                    "votes: retain historical groups for direct providers");
+            var refreshed=Latest(delays);
+            Verify(Float.VoteStillApplies(current,refreshed,null),"votes: same incident");
+            refreshed.Conflict=true;
+            Verify(!Float.VoteStillApplies(current,refreshed,null),"votes: late model conflict");
+            refreshed.Conflict=false;refreshed.Group="new";
+            Verify(!Float.VoteStillApplies(current,refreshed,null),"votes: changed baseline group");
+            var api=Inspect(tagged);
+            var choice=api.Checks.Values.Single().VoteFor;
+            Verify(choice.Run==api.Rows[1].RunKey && Inspect(tagged,Calibration.Toggle(null,choice,2,Now).ToArray()).Alerts.Count==0,
+                "votes: paired alert refers to previous response");
+            var voted=Calibration.Toggle(null,choice,2,Now);
+            var reopened=Inspect(tagged,voted.ToArray()).Checks.Values.Single();
+            Verify(reopened.VoteFor.Run==api.Rows[0].RunKey && reopened.DismissedTarget?.Run==choice.Run,
+                "votes: dismissed warning leaves current reply as default target");
+            Verify(!Float.VoteStillApplies(api.Checks.Values.Single(),reopened,null) &&
+                Float.CanUndoPrevious(api.Checks.Values.Single(),reopened,choice,2,null) &&
+                !Float.CanUndoPrevious(api.Checks.Values.Single(),reopened,choice,3,null),
+                "votes: stale card can undo its own previous vote only");
+            var both=Calibration.Toggle(voted,reopened.VoteFor,1,Now);
+            Verify(both.Count==2 && both.Single(v=>v.Id==choice.Id).Choice==2 &&
+                Calibration.Toggle(both,reopened.DismissedTarget,2,Now).Single().Id==reopened.Id,
+                "votes: previous dismissal can be undone independently");
+            Check(failures.Count==0,string.Join(" | ",failures));
+        }
         static void CalibrationChecks() {
             var b=new Book();
             var rows=Enumerable.Range(0,8).Select(i=>new Receipt{At=Now.AddMinutes(-2*i-2),Source="Codex",Provider="openai",
@@ -1122,6 +1291,7 @@ namespace WhaleBar {
                 "isolated child assignment is not parent feedback");
         }
         [STAThread] public static void Main(string[] args) {
+            ReviewCases();
             Alerts(args.FirstOrDefault());
             if(args.Length==1){Harnesses(args[0]);Registrations(args[0]);}
             Diagnostics();CalibrationChecks();Codex();TitlesAndChanges();Suggestions();Providers();Api();Limits();Disk();Desktop();MeterUI();Appearance();ToolAttribution();Updates();LanguageSupport();

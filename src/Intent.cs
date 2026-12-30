@@ -23,8 +23,12 @@ namespace WhaleBar {
         public bool Enabled=true;
         internal int Category(string key,DateTime at) {
             if(!Enabled || !categories.TryGetValue(key,out var list))return 0;
-            for(int i=list.Count-1;i>=0;i--)if(list.Keys[i]<=at)
-                return at-list.Keys[i]<=TimeSpan.FromMinutes(30)?list.Values[i]:0;
+            // Resolve follow-ups by event time, even when files were read newest first.
+            for(int i=list.Count-1;i>=0;i--)if(list.Keys[i]<=at) {
+                if(at-list.Keys[i]>TimeSpan.FromMinutes(30))return 0;
+                if(list.Values[i]>=0)return list.Values[i];
+                at=list.Keys[i];
+            }
             return 0;
         }
         public static string Text(object content) {
@@ -92,7 +96,7 @@ namespace WhaleBar {
             if(!categories.TryGetValue(key,out var kinds))categories[key]=kinds=new SortedList<DateTime,int>();
             const Signal task=Signal.Simple|Signal.Complex|Signal.Parallel|Signal.Verify|Signal.Long;
             int band=(int)(flags&task);
-            if(band==0 && (flags&(Signal.Follow|Signal.Correct))!=0)band=Category(key,at);
+            if(band==0 && (flags&(Signal.Follow|Signal.Correct))!=0)band=-1;
             kinds[at]=band;
             while(kinds.Count>128)kinds.RemoveAt(0);
             list[at]=flags;
