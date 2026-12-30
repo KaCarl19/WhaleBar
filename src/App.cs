@@ -78,7 +78,6 @@ namespace WhaleBar {
         readonly Prefs prefs;
         readonly Timer scan=new Timer(),frames=new Timer();
         readonly Stopwatch clock=Stopwatch.StartNew();
-        readonly ToolTip hint=new ToolTip{InitialDelay=350,ReshowDelay=120,AutoPopDelay=12000};
         readonly List<Hit> hits=new List<Hit>();
         Monitor monitor;
         Snapshot data=new Snapshot();
@@ -86,7 +85,7 @@ namespace WhaleBar {
         bool polling,closing,savingFailed,expanded,dragging;
         int tab, page, minutes=60;
         float dpi=1;
-        string selected="", currentTip="";
+        string selected="";
         Point? drag;
         Hit pressed;
         Point origin,mouse=new Point(-1,-1);
@@ -97,11 +96,12 @@ namespace WhaleBar {
         int Radius=>expanded?17:InDrawer?16:BarH/2;
         Point home;
         int GraphX=>expanded?W-112:CompactWidth-69;
-        int GraphWidth=>expanded?60:54;
+        int GraphWidth=>expanded?52:54;
         sealed class Hit {
             public RectangleF Area;
             public Action Click;
             public string Tip;
+            public string InfoKey;
         }
         public Float(Prefs p) {
             prefs=p;L.Apply(prefs.Language);Text=Caption;FormBorderStyle=FormBorderStyle.None;
@@ -121,10 +121,6 @@ namespace WhaleBar {
             Position(false);
             home=Location;
             if(p.Drawer && p.Snap && (p.Side==-1 || p.Side==1))SetSide(p.Side);
-            leaveDelay.Tick+=(s,e)=>{
-                leaveDelay.Stop();
-                if(!Bounds.Contains(Cursor.Position) && tray?.ContextMenuStrip.Visible!=true)Slide(false);
-            };
             scan.Tick+=(s,e)=>Tick();
             frames.Tick+=(s,e)=>Frame();
             Shown+=(s,e)=> {
@@ -138,7 +134,7 @@ namespace WhaleBar {
                 closing=true;updateCheck?.Cancel();scan.Stop();frames.Stop();Save();
                 if(!polling)monitor?.Dispose();
                 if(tray!=null){tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();}
-                hint.Dispose();scan.Dispose();frames.Dispose();leaveDelay.Dispose();Platforms.ReleaseArt();
+                scan.Dispose();frames.Dispose();Platforms.ReleaseArt();
             };
         }
         void BuildMenu() {
@@ -151,7 +147,6 @@ namespace WhaleBar {
             var pin=(ToolStripMenuItem)menu.Items.Add(L.T("置顶"),null,(a1,b)=>{TopMost=prefs.Pin=!prefs.Pin;Save();Invalidate();});
             AppearanceMenu(menu);
             menu.Items.Add(L.T("平台图标"),null,(a1,b)=>{Restore();OpenPane(Pane.Icons);});
-            menu.Closed+=(a1,b)=>{if(InDrawer && !closing)leaveDelay.Start();};
             menu.Items.Add(L.T("设置"),null,(a1,b)=>{Restore();Go(5);});
             menu.Items.Add(LanguageLabel,null,(a1,b)=>{Restore();OpenPane(Pane.Language);});
             menu.Items.Add(L.T("检查 GitHub 更新"),null,(a1,b)=>{Restore();OpenPane(Pane.Updates);CheckForUpdates();});
@@ -174,7 +169,7 @@ namespace WhaleBar {
                 }
             }
         }
-        void MinimizeToTray(){frames.Stop();Hide();if(InDrawer){ResetSlide();LayoutDrawer();}}
+        void MinimizeToTray(){CloseInfo();frames.Stop();Hide();if(InDrawer){ResetSlide();LayoutDrawer();}}
         void Restore(){Show();Position(false);Activate();Invalidate();}
         protected override void WndProc(ref Message m) {
             if(m.Msg==0x8012 && tray!=null){Restore();return;}
@@ -187,13 +182,13 @@ namespace WhaleBar {
         }
         Size Pixels(int width,int height)=>new Size((int)Math.Round(width*dpi),(int)Math.Round(height*dpi));
         void ApplySize(Point? position=null) {
-            Bounds=new Rectangle(position??Location,Pixels(W,H));
+            Bounds=new Rectangle(position??Location,Pixels(WindowW,H));
             float extend=InDrawer?Radius*dpi:0;
             using(var p=Round(side<0?-extend:0,0,Width+extend,Height,Radius*dpi)) {
                 var old=Region;Region=new Region(p);old?.Dispose();
             }
             hits.Clear();
-            hint.SetToolTip(this,null);currentTip="";
+            if(extraInput!=null)extraInput.Left=MainX+(int)(26*dpi);
         }
         internal static Point ResizeOrigin(Rectangle area,Rectangle old,Size size) {
             int x=old.Left+old.Width/2>area.Left+area.Width/2?old.Right-size.Width:old.Left;
@@ -201,6 +196,7 @@ namespace WhaleBar {
             return DockPoint(area,size,new Point(x,y),0);
         }
         void Expand(bool show) {
+            if(!show)CloseInfo();
             sortOpen=false;
             if(expanded==show){FitPanel();Invalidate();return;}
             var old=Bounds;
@@ -218,15 +214,13 @@ namespace WhaleBar {
             if(show)OpenPage(old.Left>work.Left+work.Width/2?1:-1);
             barAt=prefs.Motion?Seconds:-1;
             StartFrames();
-            if(InDrawer) {
-                LayoutDrawer();
-                waitForExit=Bounds.Contains(Cursor.Position);
-            }else if(show && side!=0) {
+            if(InDrawer)LayoutDrawer();
+            else if(show && side!=0) {
                 var grip=AtEdge(work,side,home.Y+Pixels(0,BarH).Height/2,Pixels(Grip,DrawerHeight));
                 ApplySize(ResizeOrigin(work,grip,Pixels(W,H)));
             }else ApplySize(show?ResizeOrigin(work,old,Pixels(W,H)):home);
             Position(false);
-            mouse=PointToClient(Cursor.Position);
+            mouse=MainPoint(PointToClient(Cursor.Position));
             TrackPreview(mouse);
             Invalidate();
         }
@@ -261,53 +255,51 @@ namespace WhaleBar {
             }
         }
         Hit HitAt(Point p)=>hits.LastOrDefault(h=>h.Area.Contains(p.X/dpi,p.Y/dpi));
-        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(InDrawer)Slide(true);}
         protected override void OnMouseDown(MouseEventArgs e) {
             base.OnMouseDown(e);
-            if(e.Button==MouseButtons.Left && ResizeEdge(e.Location)!=0){BeginPanelResize(e.Location);return;}
-            if(e.Button==MouseButtons.Left && StartColorDrag(e.Location))return;
+            var point=MainPoint(e.Location);
+            if(e.Button==MouseButtons.Left && OnInfoTrack(point)){BeginInfoScroll(point);return;}
+            if(e.Button==MouseButtons.Left && ResizeEdge(point)!=0){BeginPanelResize(point);return;}
+            if(e.Button==MouseButtons.Left && !InfoOnly && (ModifierKeys&Keys.Shift)==0 && StartColorDrag(point))return;
             if(e.Button==MouseButtons.Left) {
-                pressed=HitAt(e.Location);
+                pressed=HitAt(point);
                 drag=Cursor.Position;origin=Location;dragging=false;Capture=true;
-                if(InDrawer)sliding=false;
             }
             if(e.Button==MouseButtons.Right && tray!=null)tray.ContextMenuStrip.Show(Cursor.Position);
         }
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
-            var previous=mouse;mouse=e.Location;
+            var previous=mouse;mouse=MainPoint(e.Location);
+            if(infoGrab.HasValue && Capture){DragInfoScroll(mouse);return;}
             if(resizeEdge!=0){ResizePanel();return;}
-            if(dragChannel>=0 && Capture){MoveColor(e.X/dpi);return;}
+            if(dragChannel>=0 && Capture){MoveColor(mouse.X/dpi);return;}
             if(drag.HasValue && Capture) {
                 int x=Cursor.Position.X-drag.Value.X,y=Cursor.Position.Y-drag.Value.Y;
-                if(Math.Abs(x)+Math.Abs(y)>4)dragging=true;
+                if(!dragging && Math.Abs(x)+Math.Abs(y)>4) {
+                    dragging=true;
+                    if(InfoOpen){CloseInfo();origin=Location;}
+                }
                 if(dragging)Location=new Point(origin.X+x,origin.Y+y);
                 return;
             }
-            if(InDrawer)Slide(true);
             TrackPreview(mouse);
             if(ResizeEdge(mouse)!=0){
                 Cursor=Cursors.SizeNS;
-                if(currentTip!=L.T("拖动调整高度")){currentTip=L.T("拖动调整高度");hint.SetToolTip(this,currentTip);Invalidate();}
+                Invalidate();
                 return;
             }
             var hit=HitAt(mouse);
-            if(hit==HitAt(previous) && currentTip!="" && hit?.Tip==currentTip)return;
-            Cursor=hit?.Click==null?Cursors.SizeAll:Cursors.Hand;
-            var tip=hit?.Tip??L.T("拖动贴边  ·  右键打开菜单");
-            if(tip!=currentTip) {currentTip=tip;hint.SetToolTip(this,tip);}
+            Cursor=hit!=null || OnInfoTrack(mouse)?Cursors.Hand:Cursors.SizeAll;
+            if(hit==HitAt(previous) && ResizeEdge(previous)==0)return;
             Invalidate();
         }
         protected override void OnMouseLeave(EventArgs e){
             base.OnMouseLeave(e);mouse=new Point(-1,-1);TrackPreview(mouse);
-            if(InDrawer && !closing) {
-                if(!Bounds.Contains(Cursor.Position))waitForExit=false;
-                leaveDelay.Start();
-            }
             Invalidate();
         }
         protected override void OnMouseCaptureChanged(EventArgs e) {
             base.OnMouseCaptureChanged(e);
+            if(!Capture)infoGrab=null;
             if(!Capture && resizeEdge!=0 && !closing)EndPanelResize();
             if(!Capture && dragChannel>=0 && !closing)EndColorDrag();
             if(Capture || !drag.HasValue || closing)return;
@@ -317,6 +309,7 @@ namespace WhaleBar {
         }
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
+            if(e.Button==MouseButtons.Left && infoGrab.HasValue){infoGrab=null;Capture=false;return;}
             if(e.Button==MouseButtons.Left && resizeEdge!=0){ResizePanel();EndPanelResize();Capture=false;return;}
             if(e.Button==MouseButtons.Left && dragChannel>=0){EndColorDrag();Capture=false;return;}
             if(e.Button!=MouseButtons.Left || !drag.HasValue)return;
@@ -324,18 +317,24 @@ namespace WhaleBar {
             if(dragging){
                 FinishDrag();return;
             }
-            if(InDrawer && ClientRectangle.Contains(e.Location)){Expand(true);return;}
+            if(InDrawer && ClientRectangle.Contains(e.Location) && target==null){Expand(true);return;}
             // A CPU refresh can reorder rows between the press and release.
-            if(target!=null && target.Area.Contains(e.X/dpi,e.Y/dpi))target.Click?.Invoke();
+            var point=MainPoint(e.Location);
+            if(target!=null && target.Area.Contains(point.X/dpi,point.Y/dpi))
+                ActivateHit(target,(ModifierKeys&Keys.Shift)!=0);
         }
         protected override void OnMouseWheel(MouseEventArgs e) {
-            base.OnMouseWheel(e);if(expanded && !sortOpen)ChangePage(page-Math.Sign(e.Delta));
+            base.OnMouseWheel(e);
+            if(OverInfo(MainPoint(e.Location))){ScrollInfo(-Math.Sign(e.Delta)*58);return;}
+            if(expanded && !sortOpen)ChangePage(page-Math.Sign(e.Delta));
         }
         protected override void OnKeyDown(KeyEventArgs e) {
             base.OnKeyDown(e);
             if(e.KeyCode==Keys.Escape) {
                 e.SuppressKeyPress=true;
-                if(sortOpen){sortOpen=false;Invalidate();}
+                if(InfoOpen)DismissInfo();
+                else if(InDrawer && desired>0)Slide(false);
+                else if(sortOpen){sortOpen=false;Invalidate();}
                 else if(pane!=Pane.Main)Go(5);else if(threadDetails || listLock!=null)Go(0);else Expand(false);
                 return;
             }
@@ -343,12 +342,15 @@ namespace WhaleBar {
                 if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;ApplyNames();}
                 return;
             }
+            if(InfoOpen && (e.KeyCode==Keys.PageUp || e.KeyCode==Keys.PageDown)){
+                ScrollInfo((H-118)*(e.KeyCode==Keys.PageUp?-1:1));e.SuppressKeyPress=true;return;
+            }
             if(e.KeyCode==Keys.Space) Toggle();
             if(e.KeyCode==Keys.Left || e.KeyCode==Keys.Right) Go((tab+(e.KeyCode==Keys.Left?tabs.Length-1:1))%tabs.Length);
             if(e.KeyCode==Keys.PageDown || e.KeyCode==Keys.PageUp)ChangePage(page+(e.KeyCode==Keys.PageDown?1:-1));
         }
-        void Link(float x,float y,float w,float h,string text,Action action=null) {
-            hits.Add(new Hit{Area=new RectangleF(x+offsetX+bodyOffset,y,w,h),Tip=text,Click=action});
+        void Link(float x,float y,float w,float h,string text,Action action=null,string infoKey=null) {
+            hits.Add(new Hit{Area=new RectangleF(x+offsetX+bodyOffset,y,w,h),Tip=text,Click=action,InfoKey=infoKey});
         }
         bool Hover(float x,float y,float w,float h)=>new RectangleF(x+offsetX+bodyOffset,y,w,h).Contains(mouse.X/dpi,mouse.Y/dpi);
         void ButtonAt(Graphics g,string title,int x,int y,int w,int h,Action click,string tip="",bool on=false) {
@@ -363,11 +365,12 @@ namespace WhaleBar {
             var g=e.Graphics;g.ScaleTransform(dpi,dpi);
             g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
             var clip=e.ClipRectangle;
-            if(!InDrawer && hits.Count!=0 && clip.Left>=GraphX*dpi-1 && clip.Right<=(GraphX+GraphWidth)*dpi+1 && clip.Bottom<=42*dpi+1) {
+            if(!InfoOnly && !InDrawer && hits.Count!=0 && clip.Left>=MainX+GraphX*dpi-1 && clip.Right<=MainX+(GraphX+GraphWidth)*dpi+1 && clip.Bottom<=42*dpi+1) {
+                g.TranslateTransform(MainX/dpi,0);
                 Graph(g);
                 return;
             }
-            if(expanded && hits.Count!=0 && clip.Bottom<=Math.Ceiling(69*dpi)) {
+            if(!InfoOpen && expanded && hits.Count!=0 && clip.Bottom<=Math.Ceiling(69*dpi)) {
                 // Header-only frames retain the panel's existing hit targets.
                 int count=hits.Count;
                 Header(g);
@@ -380,15 +383,19 @@ namespace WhaleBar {
         }
         void Render(Graphics g) {
             hits.Clear();
-            if(expanded){Header(g);Details(g);DrawHandles(g);}else if(InDrawer)DrawDrawer(g);else Bar(g);
-            if((currentTip!="" || InDrawer && !sliding) && !drag.HasValue && HitAt(mouse) is Hit hit && hit.Tip!=currentTip) {
-                currentTip=hit.Tip;hint.SetToolTip(this,currentTip);
+            if(InfoOpen) {
+                var state=g.Save();
+                g.TranslateTransform(MainX/dpi,0);
+                if(!InfoOnly){Header(g);Details(g);DrawHandles(g);}
+                DrawInfo(g);
+                g.Restore(state);
             }
+            else if(expanded){Header(g);Details(g);DrawHandles(g);}else if(InDrawer)DrawDrawer(g);else Bar(g);
             BorderLine(g);
         }
         void BorderLine(Graphics g) {
             float extend=InDrawer?Radius:0;
-            using(var p=Round(.6f+(side<0?-extend:0),.6f,W-1.2f+extend,H-1.2f,Radius-.6f))
+            using(var p=Round(.6f+(side<0?-extend:0),.6f,WindowW-1.2f+extend,H-1.2f,Radius-.6f))
             using(var pen=new Pen(Border,1.1f))g.DrawPath(pen,p);
         }
     }

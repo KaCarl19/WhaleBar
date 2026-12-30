@@ -45,6 +45,21 @@ const mouse=(type,x,y,buttons=0)=>send('Input.dispatchMouseEvent',{type,x,y,butt
 async function tests(){
   await size(1360,840);await snap('out/site.png',true);
   await click('#pause');assert(await js('document.querySelector("#meter").classList.contains("paused")'));
+  const total=await js('document.querySelector("#speed").textContent');
+  await js('document.querySelector("#stack button").focus()');
+  const [ix,iy]=await js('(()=>{const r=document.querySelector("#stack button").getBoundingClientRect();return [r.x+9,r.y+9]})()');
+  await mouse('mouseMoved',ix,iy);await sleep(220);
+  assert(await js('document.querySelector("#details").hidden && !document.querySelector("button[title]")'));
+  assert.equal(await js('document.querySelector("#speed").textContent'),total);
+  await command('info0');await sleep(400);
+  assert(await js('!document.querySelector("#details").hidden && document.querySelector("#facts").textContent.includes("Codex")'));
+  await snap('out/site-info.png',true);
+  await click('.entry:nth-child(2) [data-do="info1"]');
+  assert(await js('document.querySelector("#facts").textContent.includes("Claude")'));
+  await js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');
+  assert(await js('document.querySelector("#details").hidden'));
+  await click('#wave');await click('#wave');
+  assert(await js('document.querySelector("#details").hidden'));
   await command('chat1');assert(await js('!!document.querySelector("#exact")'));
   await command('tab1');assert.equal(await js('document.querySelectorAll("#body .track").length'),3);
   await command('tab2');assert(await js('document.querySelector("#body").textContent.includes("Ultracode")'));
@@ -62,6 +77,10 @@ async function tests(){
   await size(390,844);await sleep(420);await snap('out/site-mobile.png',true);
   for(const w of [320,360,390,768,802,1024,1536]){
     await size(w,844);
+    await command('info0');await sleep(270);
+    assert(await js('(()=>{const d=document.querySelector("#details"),r=d.getBoundingClientRect();return !d.hidden && r.left>=0 && r.right<=innerWidth && d.scrollWidth<=d.clientWidth+1})()'),'side details outside viewport at '+w);
+    if(w===390)await snap('out/site-info-mobile.png',true);
+    await click('#dismiss');
     assert(await js('document.body.scrollWidth<=innerWidth && document.querySelector("#meter").getBoundingClientRect().right<=innerWidth'));
     for(let t=0;t<6;t++){
       await command('tab'+t);
@@ -69,7 +88,7 @@ async function tests(){
       assert.deepEqual(overflow,[],'Content clipped at '+w+'px in tab '+t+' ('+overflow.join(',')+')');
     }
   }
-  assert.deepEqual(errors,[]);console.log('PASS desktop, compact, drag, dock, route, styles, chat, six tabs and seven viewport widths');
+  assert.deepEqual(errors,[]);console.log('PASS quiet hover, click details, Esc, desktop, compact, drag, dock, route, styles, chat, six tabs and seven viewport widths');
 }
 async function record(){
   await size(960,490);

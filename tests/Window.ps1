@@ -96,10 +96,13 @@ function Move-WhaleHandle([int]$y,[int]$dy){
     $x=[int](($box.R-$box.L)/2)
     if(![WhaleTest]::SetCursorPos($box.L+$x,$box.T+$y)){throw 'Cannot position pointer'}
     Start-Sleep -Milliseconds 60
+    if($DirectHover){[WhaleTest]::SetCursorPos($box.L+$x,$box.T+$y)|Out-Null}
     [WhaleTest]::SendMessage($handle,513,[IntPtr]1,[IntPtr]($x+65536*$y))|Out-Null
     try {
         if(![WhaleTest]::SetCursorPos($box.L+$x,$box.T+$y+$dy)){throw 'Cannot move pointer'}
-        Start-Sleep -Milliseconds 150
+        if($DirectHover) {
+            [WhaleTest]::SendMessage($handle,512,[IntPtr]1,[IntPtr]($x+65536*($y+$dy)))|Out-Null
+        } else { Start-Sleep -Milliseconds 150 }
     } finally {
         $current=Get-WhaleRect
         [WhaleTest]::SendMessage($handle,514,[IntPtr]0,[IntPtr]($x+65536*($box.T+$y+$dy-$current.T)))|Out-Null
@@ -166,6 +169,9 @@ try {
             [WhaleTest]::GetWindowRect($handle,[ref]$beforeOpen)|Out-Null
             if(($beforeOpen.R-$beforeOpen.L) -ge ($beforeOpen.B-$beforeOpen.T)){throw 'Grip did not close'}
             Send-DrawerHover ([int](($beforeOpen.R+$beforeOpen.L)/2)) ([int](($beforeOpen.B+$beforeOpen.T)/2))
+            Start-Sleep -Milliseconds 450
+            if(!(Get-WhaleRect).Equals($beforeOpen)){throw 'Hover opened the drawer without a click'}
+            Send-WhaleClick .50 .22
             Save-WhaleFrame "edge$($tag)Open"
             $opened=New-Object WhaleTest+Rect
             [WhaleTest]::GetWindowRect($handle,[ref]$opened)|Out-Null
@@ -181,13 +187,22 @@ try {
             if(($Edge -eq 1 -and $opened.R -ne $beforeOpen.R) -or ($Edge -eq -1 -and $opened.L -ne $beforeOpen.L)){throw 'Anchor changed'}
             Send-WhaleClick .44 .45
             Save-WhaleFrame "edge$($tag)Details"
+            $standard=Get-WhaleRect
+            Send-WhaleClick (201/356.0) (130/390.0)
+            Save-WhaleFrame "edge$($tag)Info"
+            $wide=Get-WhaleRect
+            if(($wide.R-$wide.L) -le ($standard.R-$standard.L)){throw 'Info did not open'}
+            if(($Edge -eq 1 -and $wide.R -ne $standard.R) -or ($Edge -eq -1 -and $wide.L -ne $standard.L)){throw 'Side panel lost the edge'}
+            Send-WhaleKey 27
+            Start-Sleep -Milliseconds 280
+            if(!(Get-WhaleRect).Equals($standard)){throw 'Esc should only close the side panel'}
             [WhaleTest]::SetCursorPos($awayX,$beforeOpen.T+20)|Out-Null
             Send-WhaleKey 27
             Start-Sleep -Milliseconds 720
             $endDock=New-Object WhaleTest+Rect
             [WhaleTest]::GetWindowRect($handle,[ref]$endDock)|Out-Null
             if(!$endDock.Equals($beforeOpen)){throw 'Drawer did not restore'}
-            Write-Output "Drawer $tag hover, anchor and details return passed"
+            Write-Output "Drawer $tag quiet hover, preview, side panel and details return passed"
             Send-WhaleClick .50 .50
             Start-Sleep -Milliseconds 300
             $panel=Get-WhaleRect
@@ -195,7 +210,7 @@ try {
             if([math]::Abs($panel.B-$panel.T-390*$factor) -gt 3){throw 'Expected details panel'}
             Move-WhaleHandle ([int](25*$factor)) 61
             $moved=Get-WhaleRect
-            if($moved.T-$panel.T -ne 61){throw 'Panel did not move 61px'}
+            if($moved.T-$panel.T -ne 61){throw "Panel did not move 61px ($($panel.T) to $($moved.T), width $($moved.R-$moved.L))"}
             [WhaleTest]::SetCursorPos($awayX,$beforeOpen.T+20)|Out-Null
             Send-WhaleKey 27
             Start-Sleep -Milliseconds 600
@@ -220,7 +235,7 @@ try {
             Send-WhaleClick .50 .50
             Start-Sleep -Milliseconds 440
             $rapid=Get-WhaleRect
-            if(!$rapid.Equals($trimmed)){throw 'Early click on opening drawer failed to restore resized panel'}
+            if(!$rapid.Equals($trimmed)){throw 'Click on the bars failed to restore resized panel'}
             Send-WhaleKey 27
             Start-Sleep -Milliseconds 550
             if(!(Get-WhaleRect).Equals($closed)){throw 'Drawer reopened under stationary cursor'}
@@ -230,8 +245,15 @@ try {
             Send-DrawerHover $gx ($closed.T+20)
             Start-Sleep -Milliseconds 450
             $again=Get-WhaleRect
-            if($again.R-$again.L -ne $opened.R-$opened.L){throw 'Hover did not rearm after pointer exit'}
-            Write-Output "Drawer $tag both resize handles, early click, stationary close and re-entry passed"
+            if(!$again.Equals($closed)){throw 'Pointer re-entry reopened the drawer'}
+            Send-WhaleClick .50 .22
+            Start-Sleep -Milliseconds 440
+            $again=Get-WhaleRect
+            if($again.R-$again.L -ne $opened.R-$opened.L){throw 'Click did not re-open the preview'}
+            Send-WhaleKey 27
+            Start-Sleep -Milliseconds 440
+            if(!(Get-WhaleRect).Equals($closed)){throw 'Preview did not close'}
+            Write-Output "Drawer $tag both resize handles, click, stationary close and quiet re-entry passed"
             $checkEdgePreferences=$true
         } finally {[WhaleTest]::SetCursorPos($pointer.X,$pointer.Y)|Out-Null}
         return
@@ -249,6 +271,18 @@ try {
     if($Fixture){ Save-WhaleFrame openaiFixture }else{ Save-WhaleFrame compact }
     Send-WhaleClick .5 .5
     if($Fixture){ Save-WhaleFrame sessionFixture }else{ Save-WhaleFrame sessions }
+    if($Fixture) {
+        $start=Get-WhaleRect
+        Send-WhaleClick (201/356.0) (130/390.0)
+        Save-WhaleFrame receiptInfoFixture
+        $attached=Get-WhaleRect
+        if($attached.R-$attached.L -le $start.R-$start.L){throw 'Missing receipt side panel'}
+        Send-WhaleKey 34
+        Save-WhaleFrame scrolledInfoFixture
+        Send-WhaleKey 27
+        Start-Sleep -Milliseconds 240
+        if(!(Get-WhaleRect).Equals($start)){throw 'Side panel lost the original window bounds'}
+    }
     if($Fixture) {
         Send-WhaleKey 39
         Save-WhaleFrame singleFixture
@@ -437,12 +471,17 @@ try {
                 ConvertTo-Json -Compress|Add-Content -LiteralPath $outFile -Encoding ASCII
             Start-Sleep -Milliseconds 2350
             Save-WhaleFrame workerFixture
-            Send-WhaleClick .89 .23
+            # Header, language selector and language cards have fixed logical Y offsets.
+            $usagePanel=Get-WhaleRect
+            $scale=($usagePanel.R-$usagePanel.L)/356.0
+            Send-WhaleClick .89 (90*$scale/($usagePanel.B-$usagePanel.T))
             Start-Sleep -Milliseconds 320
-            Send-WhaleClick .60 .64
+            $settingsPanel=Get-WhaleRect
+            $height=($settingsPanel.B-$settingsPanel.T)/$scale
+            Send-WhaleClick .60 (249/$height)
             Start-Sleep -Milliseconds 320
-            foreach($choice in @(@('en',.74,.60),@('ja',.26,.75),@('ko',.74,.75),@('zh-TW',.26,.60),@('auto',.26,.46),@('zh-CN',.74,.46))) {
-                Send-WhaleClick $choice[1] $choice[2]
+            foreach($choice in @(@('en',.74,237),@('ja',.26,294),@('ko',.74,294),@('zh-TW',.26,237),@('auto',.26,180),@('zh-CN',.74,180))) {
+                Send-WhaleClick $choice[1] ($choice[2]/$height)
                 Start-Sleep -Milliseconds 300
                 $stored=Get-Content -LiteralPath (Join-Path $root 'preferences.json') -Raw -Encoding UTF8|ConvertFrom-Json
                 if($stored.Language -ne $choice[0] -or $stored.SortIndex -ne 3){throw "Preference mismatch on language $($choice[0])"}

@@ -104,6 +104,7 @@ namespace WhaleBar {
             StartFrames();
         }
         void SelectThread(string key) {
+            CloseInfo();
             listLock=null;
             threadDetails=sortOpen=false;
             autoFocus=false;selected=key;compareKey="";
@@ -136,6 +137,7 @@ namespace WhaleBar {
         }
         void ClearFocus(){if(tab>=1 && tab<=3)Go(0);page=0;SelectThread("");}
         void Go(int index) {
+            CloseInfo();
             if(index!=tab || pane!=Pane.Main || page!=0 || threadDetails)OpenPage(index>tab?1:-1);
             threadDetails=false;
             LeavePane();tab=index;page=0;
@@ -155,13 +157,13 @@ namespace WhaleBar {
                 (t.Reported?L.T("客户端回报的累计值"):L.T("可读取回执去重合计，可能缺少早期记录"));
         }
         string ReceiptHint(Receipt r) {
-            return data.Title(r.Conversation)+"\n"+r.Source+"   #"+Short(r)+"     "+TimeBJ(r.At)+L.T(" 北京时间 · ")+Age(r.At)+
+            return data.Title(r.Conversation)+"\n"+r.Source+"   #"+Short(r)+"\n"+TimeBJ(r.At)+L.T(" 北京时间 · ")+Age(r.At)+
                 ChangeHint(r.Conversation)+L.T("\n响应模型   ")+r.Returned.Or(L.T("未提供"))+
                 L.T("\n请求模型   ")+r.Requested.Or(L.T("未提供"))+(r.Reported==""?"":L.T("\n客户端记录   ")+r.Reported)+
                 L.T("\n思考档   ")+LevelName(r.Level)+L.T("     速度档   ")+r.Tier.Or(L.T("未知"))+
                 QuickAdvice(r)+L.T("\n用量对比   ")+AdviceFor(r).Note+
-                L.T("\n最近一次输入   ")+r.Input.ToString("N0")+L.T("   其中缓存读 ")+(r.Cached?.ToString("N0")??L.T("未知"))+L.T(" / 写 ")+r.Write.ToString("N0")+
-                L.T("\n最近一次输出   ")+r.Output.ToString("N0")+L.T("   其中推理 ")+(r.Thinking?.ToString("N0")??L.T("未知"))+
+                L.T("\n最近一次输入   ")+r.Input.ToString("N0")+"\n"+L.T("   其中缓存读 ").TrimStart()+(r.Cached?.ToString("N0")??L.T("未知"))+L.T(" / 写 ")+r.Write.ToString("N0")+
+                L.T("\n最近一次输出   ")+r.Output.ToString("N0")+"\n"+L.T("   其中推理 ").TrimStart()+(r.Thinking?.ToString("N0")??L.T("未知"))+
                 "\n"+TotalHint(r.Conversation)+"\n"+UsageTip(r.Conversation)+
                 (r.Estimate.HasValue?L.T("\n标准价参考   ")+Price(r.Estimate.Value,r.Unit):"")+
                 (r.Charge.HasValue?L.T("\n回执实扣   ")+Price(r.Charge.Value,r.Unit):"");
@@ -172,7 +174,7 @@ namespace WhaleBar {
             if(data.Problem!="")return;
             for(int i=0;i<columnHeat.Length;i++)
                 columnHeat[i]=(float)Smooth("bar"+i,i==hotColumn?1:0,null,.135,true,true);
-            Wave.Draw(g,GraphX,Mid,GraphWidth,now,prefs.Motion,columnHeat);
+            activity.Draw(g,GraphX,Mid,GraphWidth,now,prefs.Motion,columnHeat);
         }
         internal static string Rate(long n) {
             string[] suffix={"","k","M","B","T"};
@@ -201,7 +203,7 @@ namespace WhaleBar {
                 (selected==""?"":"\n"+TotalHint(selected))+"\n"+stats+
                 QuickAdvice(last)+
                 (data.Partial?L.T("\n部分记录无法完整计量，详见设置。"):"")+
-                L.T("\n一柱 5 秒，最新在右侧。点击展开，右键打开菜单。");
+                L.T("\n每柱代表 5 秒，最新在右侧。点击声柱查看用量。");
         }
         void Summary(Graphics g) {
             bool unavailable=data.At==default || data.Problem!="";
@@ -217,13 +219,6 @@ namespace WhaleBar {
             stack.Draw(g,center,hotSlot,Spread(now),lifts,changed);
             if(selected!="")Dot(g,Aqua,start-8,center-11,2.3f);
             float width=GraphX-start-3;
-            if(!unavailable && (Peek!=null || hotColumn>=0)) {
-                float slide=3*(1-Tween.Ease(Progress(now)*1.6));
-                Label(g,Rate(hotColumn>=0?activity.Values[hotColumn]:Wave.Total),start,center-21+slide,width,23,17,Aqua,true,0,true);
-                Label(g,hotColumn>=0?Bucket(hotColumn):Peek.Name+L.T(" / 分"),start,center+1+slide,width,19,11,Ocean.Text);
-                Graph(g);
-                return;
-            }
             if(!expanded && recentAlert!=null && !unavailable) {
                 Label(g,L.T(recentAlert.Label),start,4,width,17,11,Gold,true);
                 Label(g,data.Title(recentAlert.Key),start,20,width,21,11.5f,Ocean.Text,true);
@@ -243,7 +238,7 @@ namespace WhaleBar {
                 float unitWidth=g.MeasureString(unit,small,160,format).Width;
                 float available=GraphX-start-unitWidth-10;
                 float over=Over("counter",start-3,4,width,39,true);
-                float y=center-over+3*(1-Tween.Ease(Math.Min((now-barAt)/.2,Progress(now))));
+                float y=center-over+3*(1-Tween.Ease((now-barAt)/.2));
                 float w;
                 if(unavailable) {
                     Label(g,"—",start,y-size,26,2*size,size,Sub,true);w=size;
@@ -259,10 +254,12 @@ namespace WhaleBar {
         }
         void Header(Graphics g) {
             Summary(g);
-            Link(5,4,W-48,39,BarTip(),Toggle);
+            var tip=BarTip();
+            Link(5,4,W-65,39,tip,infoKey:"summary");
             PreviewLinks();
-            Arrow(g,W-28,24,0,1);
-            Link(W-50,3,47,41,L.T("收起  Esc"),Toggle);
+            InfoButton(g,W-47,24,tip,"summary");
+            Arrow(g,W-19,24,0,1);
+            Link(W-34,3,31,41,L.T("收起  Esc"),Toggle);
             var q=pools.FirstOrDefault(z=>!z.Expired(data.At));
             string right=q==null?L.T("额度未知"):q.Name+" "+q.Span+L.T("已用 ")+Smooth("quota",q.Used,q.Pool,.36,true).ToString("0.#")+"%";
             string left=selected!=""?CanLock?L.T("锁定会话"):L.T("取消锁定"):active>0?active+L.T(" 个活跃"):data.At==default?L.T("同步中"):

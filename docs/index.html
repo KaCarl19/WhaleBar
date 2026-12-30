@@ -39,7 +39,7 @@
           <div class="stripe" id="drag">
             <div id="stack" aria-label="平台预览"></div>
             <strong id="speed">68.4k</strong><span class="unit">Token / 分</span>
-            <div id="wave" aria-hidden="true"></div>
+            <button id="wave" aria-label="查看最近一分钟用量" data-do="summary"></button>
             <button class="toggle" id="toggle" aria-label="收起浮窗" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
           </div>
           <div class="panel">
@@ -51,8 +51,14 @@
             <div id="foot"></div>
           </div>
         </div>
+        <aside id="details" aria-label="详细信息" hidden>
+          <div class="detailHead"><b>详细信息</b><button id="dismiss" aria-label="收起详细信息">×</button></div>
+          <small id="stamp"></small>
+          <div id="facts" aria-live="polite"></div>
+          <small>模拟数据 · 再点一次或按 Esc 收起</small>
+        </aside>
       </div>
-      <div class="instruction" id="hint">拖动顶部试试贴边，点会话看详情</div>
+      <div class="instruction" id="hint">点 ⓘ 查看侧栏，拖动顶部试试贴边</div>
     </div>
   </section>
   <aside class="controls" aria-label="体验控制">
@@ -60,8 +66,8 @@
     <div class="group"><span>配色</span><div id="tones"></div></div>
     <div class="group buttons">
       <button id="route">模拟改路由</button>
-      <button id="pause" title="暂停动画" aria-label="暂停动画"></button>
-      <button id="reset" title="恢复默认位置和设置" aria-label="恢复默认位置和设置"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.6 7.5"/></svg></button>
+      <button id="pause" aria-label="暂停动画"></button>
+      <button id="reset" aria-label="恢复默认位置和设置"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.6 7.5"/></svg></button>
     </div>
   </aside>
   <footer>在线体验仅使用模拟数据，不会读取电脑或对话记录。</footer>

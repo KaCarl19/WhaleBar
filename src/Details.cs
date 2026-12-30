@@ -143,7 +143,7 @@ namespace WhaleBar {
             var notice=Alert(group.Key);
             int badge=notice==null?0:58;
             if(notice!=null)Label(g,L.T(notice.Label),51,y+3,badge,25,11.5f,Gold,true);
-            Label(g,data.Title(group.Key),51+badge,y+3,167-badge,25,13.5f,locked?Aqua:Ocean.Text,true);
+            Label(g,data.Title(group.Key),51+badge,y+3,138-badge,25,13.5f,locked?Aqua:Ocean.Text,true);
             var t=data.Totals[group.Key];
             long shown=(long)Math.Round(Smooth("total"+index,t.Value,group.Key));
             Label(g,t.Label+" "+Count(shown)+" tk",216,y+3,123,25,12.5f,Blend(Ocean.Text,Aqua,Over("sum"+index,215,y+1,125,24)),true,2);
@@ -156,13 +156,14 @@ namespace WhaleBar {
                 Dot(g,locked?Aqua:Sub,41,y+36,4);
             }
             Link(9,y,40,53,(locked?L.T("\n点击取消锁定"):L.T("\n点击锁定此会话")).Trim(),()=>SelectThread(locked?"":group.Key));
-            Link(49,y,W-58,53,ReceiptHint(r)+L.T("\n时段合计   ")+group.Sum(a=>a.Total).ToString("N0")+" Token  ·  "+group.Count()+L.T(" 次响应")+
+            var receipt=ReceiptHint(r)+L.T("\n时段合计   ")+group.Sum(a=>a.Total).ToString("N0")+" Token  ·  "+group.Count()+L.T(" 次响应")+
                 L.T("\n输入 ")+Count(group.Sum(a=>a.Input))+L.T("   输出 ")+Count(group.Sum(a=>a.Output))+
                 (group.All(a=>a.Cached.HasValue)?L.T("   缓存读 ")+Count(group.Sum(a=>a.Cached??0)):"")+
-                (group.All(a=>a.Thinking.HasValue)?L.T("   推理 ")+Count(group.Sum(a=>a.Thinking??0)):"")+
-                L.T("\n点击查看这条会话的用量和建议"),()=>BrowseThread(group.Key,0));
+                (group.All(a=>a.Thinking.HasValue)?L.T("   推理 ")+Count(group.Sum(a=>a.Thinking??0)):"");
+            Link(49,y,W-58,53,receipt+L.T("\n点击查看这条会话的用量和建议"),()=>BrowseThread(group.Key,0));
             Link(255,y+25,86,25,EffortTip(r)+L.T("\n点此查看本会话思考对比"),()=>BrowseThread(group.Key,1));
-            Link(50,y+25,204,25,ReceiptHint(r)+L.T("\n点击查看本会话的模式建议"),()=>BrowseThread(group.Key,2));
+            Link(50,y+25,204,25,receipt+L.T("\n点击查看本会话的模式建议"),()=>BrowseThread(group.Key,2));
+            InfoButton(g,201,y+14,receipt,"chat:"+group.Key);
             Link(215,y+1,125,24,TotalHint(group.Key)+L.T("\n点击查看这条会话的用量和建议"),()=>BrowseThread(group.Key,0));
         }
         void ThreadOverview(Graphics g) {
@@ -232,10 +233,11 @@ namespace WhaleBar {
             for(int i=0;i<labels.Length;i++) {
                 int index=i,y=Body-2+24*i;
                 RowGlow(g,"setting"+i,10,y,W-20,24);
-                Label(g,labels[i],16,y,276,25,12.5f,Ocean.Text);
+                Label(g,labels[i],16,y,i>=3?250:276,25,12.5f,Ocean.Text);
                 float t=(float)Smooth("switch"+i,state[i]?1:0,null,.18);
                 Box(g,303,y+3,34,19,10,Blend(Line,Aqua,t));Dot(g,Blend(Sub,Ink,t),312.5f+15*t,y+12.5f,7);
-                Link(12,y,W-24,24,i==4?L.T("只在本机提取任务特征，不保存消息正文。关闭后清除分析结果。"):i==3?sources:labels[i],()=>{
+                string tip=i==4?L.T("只在本机提取任务特征，不保存消息正文。关闭后清除分析结果。"):i==3?sources:labels[i];
+                Link(12,y,W-24,24,tip,()=>{
                     switch(index) {
                         case 0:TopMost=prefs.Pin=!prefs.Pin;break;
                         case 1:prefs.Snap=!prefs.Snap;if(!prefs.Snap)SetSide(0);break;
@@ -245,6 +247,7 @@ namespace WhaleBar {
                     }
                     Save();Invalidate();
                 });
+                if(i>=3)InfoButton(g,282,y+12,tip,"setting:"+i);
             }
             float hover=RowGlow(g,"language",10,235,W-20,28);
             Label(g,LanguageLabel,16,235,162,28,12.5f,Ocean.Text);

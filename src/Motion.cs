@@ -115,12 +115,12 @@ namespace WhaleBar {
         void Frame() {
             if(!Visible || !prefs.Motion || closing){frames.Stop();return;}
             double now=Seconds;
-            bool panel=expanded && (now<panelMotion.Until || now-pageAt<.22);
+            bool panel=expanded && (now<panelMotion.Until || now-pageAt<.22 || now-infoAt<.20);
             bool bar=now<barMotion.Until || now<roll.End || now-barAt<.20 || Progress(now)<1;
-            if(InDrawer && sliding)AnimateDrawer(now);
+            if(InDrawer && sliding && !drag.HasValue)AnimateDrawer(now);
             else if(InDrawer || panel || panelFrame)Invalidate();
-            else if(bar || barFrame)Invalidate(new Rectangle(0,0,Width,(int)Math.Ceiling((expanded?69:BarH)*dpi)));
-            else Invalidate(Rectangle.Ceiling(new RectangleF(GraphX*dpi,(Mid-16)*dpi,GraphWidth*dpi,32*dpi)));
+            else if(bar || barFrame)Invalidate(new Rectangle(MainX,0,Pixels(W,H).Width,(int)Math.Ceiling((expanded?69:BarH)*dpi)));
+            else Invalidate(Rectangle.Ceiling(new RectangleF(MainX+GraphX*dpi,(Mid-16)*dpi,GraphWidth*dpi,32*dpi)));
             // The previous flags request one final settled paint even if Windows missed several ticks.
             panelFrame=panel;barFrame=bar;
             if(!sliding && !panel && !bar && !activity.Moving(now))frames.Stop();
@@ -153,7 +153,7 @@ namespace WhaleBar {
         void ChangePage(int value) {
             int next=Math.Max(0,Math.Min(pageLimit-1,value));
             if(page==next)return;
-            OpenPage(Math.Sign(next-page));page=next;Invalidate();
+            CloseInfo();OpenPage(Math.Sign(next-page));page=next;Invalidate();
         }
         int pageLimit=1;
         void BodyTransition(Graphics g,Action<Graphics> draw) {

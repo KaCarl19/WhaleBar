@@ -158,7 +158,7 @@ namespace WhaleBar {
                     u.Tools.Length>0?L.T("工具单独计量，不含客户端主进程"):u.Threads>1?L.T("共享部分无法拆分，未按 Token 分摊"):L.T("进程也可能处理其他任务");
                 string disk=TranscriptSize(selected);
                 if(disk!="" && u.Reading==null)note=disk+"  ·  "+(u.Tools.Length>0?L.T("本次监测期间统计"):u.Threads>1?L.T("共享部分不分摊"):L.T("进程可能有其他任务"));
-                Label(g,clients.Length>count?L.T("另有 ")+(clients.Length-count)+L.T(" 个进程，悬停查看"):note,12,Footer-69,332,26,11.5f,Sub,false,1);
+                Label(g,clients.Length>count?L.T("另有 ")+(clients.Length-count)+L.T(" 个进程，点击查看"):note,12,Footer-69,332,26,11.5f,Sub,false,1);
                 Link(12,172,W-24,Footer-213,UsageTip(selected));
             }
             ButtonAt(g,L.T("查看全部会话占用"),100,Footer-38,156,28,()=>SelectThread(""));
@@ -187,7 +187,7 @@ namespace WhaleBar {
             float over=RowGlow(g,"resources"+i,9,y,W-18,53,locked);
             if(u.Last!=null)Platforms.Draw(g,u.Last,20-over,y+16-over,22+over*2);
             else Platforms.DrawHost(g,key.Split('\n')[0],20-over,y+16-over,22+over*2);
-            Label(g,data.Title(key),51,y+2,182,25,13,locked?Aqua:Ocean.Text,true);
+            Label(g,data.Title(key),51,y+2,153,25,13,locked?Aqua:Ocean.Text,true);
             Label(g,u.Status,233,y+2,106,25,11.5f,u.Reading!=null || u.Tools.Length>0?Aqua:u.Threads>1?Gold:Sub,false,2);
             if(u.GroupOnly || u.Processes.Length==0) {
                 string disk=TranscriptSize(key);
@@ -206,8 +206,10 @@ namespace WhaleBar {
                 Label(g,"CPU  "+cpu,89,y+26,113,22,12,Aqua,true);
                 Label(g,(!measured && u.PrivateTools?L.T("专用内存  "):L.T("内存  "))+mem,197,y+26,142,22,12,Ocean.Text,false,2);
             }
-            Link(9,y,W-18,53,data.Title(key)+"\n"+UsageTip(key)+"\n"+TotalHint(key)+
+            var details=data.Title(key)+"\n"+UsageTip(key)+"\n"+TotalHint(key);
+            Link(9,y,W-18,53,details+
                 (locked?L.T("\n点击解除锁定"):L.T("\n点击锁定此会话")),()=>SelectThread(locked?"":key));
+            InfoButton(g,218,y+14,details,"resource:"+key);
         }
     }
 }

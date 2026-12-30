@@ -9,18 +9,14 @@ namespace WhaleBar {
         public const int N=12;
         public readonly long[] Values=new long[N];
         readonly float[] from=new float[N], target=new float[N];
-        double changedAt=-1,sampleAt=-1,duration=.4;
+        double changedAt=-1,sampleAt=-1;
+        const double duration=.4;
         public long Total {get;private set;}
         public long Input {get;private set;}
         public long Output=>Total-Input;
         public bool Moving(double clock)=>clock-sampleAt<.46 || clock-changedAt<duration;
         public float Sweep(double clock)=>(float)Math.Max(0,Math.Min(1,(clock-sampleAt)/.46));
         internal float Ratio(int i,double clock)=>from[i]+(target[i]-from[i])*Tween.Ease((clock-changedAt)/duration);
-        public void EnterFrom(Activity previous,double clock) {
-            if(previous==this)return;
-            for(int i=0;i<N;i++)from[i]=previous.Ratio(i,clock);
-            changedAt=clock;duration=.17;
-        }
         public void Update(DateTime at,IEnumerable<Receipt> rows,double clock) {
             Array.Clear(Values,0,N);
             Total=Input=0;
@@ -40,7 +36,7 @@ namespace WhaleBar {
             for(int i=0;i<N;i++)if(target[i]!=(float)Values[i]/peak) {
                 for(int j=0;j<N;j++)from[j]=Ratio(j,clock);
                 for(int j=0;j<N;j++)target[j]=(float)Values[j]/peak;
-                changedAt=clock;duration=.4;
+                changedAt=clock;
                 break;
             }
         }

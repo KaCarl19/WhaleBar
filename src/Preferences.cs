@@ -11,7 +11,7 @@ namespace WhaleBar {
         void ChooseLanguage(string value) {
             prefs.Language=L.Normalize(value);
             L.Apply(prefs.Language);
-            hint.SetToolTip(this,null);currentTip="";
+            CloseInfo();
             hits.Clear();paneMessage="";
             BuildMenu();RefreshView();Save();Invalidate();
         }

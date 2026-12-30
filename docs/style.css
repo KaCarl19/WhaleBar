@@ -62,6 +62,26 @@ small{display:block;margin-top:17px;font-size:13px;color:#19384b;text-shadow:0 1
 .row:hover,.row:focus-within,.row.active,.line:hover{background:var(--row)}
 .row:hover{transform:translateY(-1px)}
 .info{min-width:0;flex:1}
+.entry{position:relative}
+.entry .row{padding-right:32px}
+.entry>button+button{position:absolute;top:4px;right:0;width:29px;height:28px;display:grid;place-content:center;color:var(--sub);font:600 12px "Segoe UI",sans-serif}
+.entry>button+button::before{content:"";position:absolute;width:14px;height:14px;left:7px;top:7px;border-radius:50%;border:1px solid currentColor}
+.entry>button+button:is(:hover,[aria-pressed=true]),#dismiss:hover{color:var(--accent)}
+#stack [aria-pressed=true]{outline:2px solid var(--accent)}
+#wave:hover i{opacity:1;transform:scaleY(1.12)}
+#details{position:absolute;top:0;bottom:0;left:100%;width:280px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--rule);border-radius:0 21px 21px 0;overflow:hidden;display:flex;flex-direction:column;padding:14px 17px;animation:arrive .2s ease}
+.showInfo:not(.left,.inside) .meterBody{border-radius:21px 0 0 21px}
+.showInfo.left:not(.inside) .meterBody{border-radius:0 21px 21px 0}
+.left #details{right:100%;left:auto;border-radius:21px 0 0 21px}
+.inside #details{inset:0;width:auto;border-radius:21px}
+.inside .meterBody{visibility:hidden;pointer-events:none}
+.detailHead{display:flex;align-items:center;justify-content:space-between}
+#dismiss{font-size:21px;color:var(--sub);width:32px;height:32px}
+#details small{margin:0;text-shadow:none;color:var(--sub);font-size:12px}
+#facts{flex:1;overflow:auto;scrollbar-width:thin;margin:12px 0;border-block:1px solid var(--rule);font-size:13px;line-height:1.5}
+#facts>div{display:flex;justify-content:space-between;gap:11px;align-items:baseline;padding:9px 0;overflow-wrap:anywhere}
+#facts b{flex-shrink:0;font-weight:500;color:var(--sub)}
+#facts>div:first-child b{color:var(--accent);font-size:15px;font-weight:600}
 .line,.context,#foot,.model,.title{justify-content:space-between;gap:10px}
 .title,.model{display:flex;align-items:center}
 .model{margin-top:5px}

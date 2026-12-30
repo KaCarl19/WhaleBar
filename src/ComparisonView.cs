@@ -34,9 +34,11 @@ namespace WhaleBar {
         void ThreadTitle(Graphics g,Receipt r,string right) {
             float over=RowGlow(g,"threadHeader",10,114,W-20,30);
             Platforms.Draw(g,r,17,120-over,19);
-            Label(g,data.Title(r.Conversation),44,114,190,30,13,Ocean.Text,true);
+            Label(g,data.Title(r.Conversation),44,114,167,30,13,Ocean.Text,true);
             Label(g,right+"  ›",232,114,107,30,11.5f,Aqua,false,2);
-            Link(10,114,W-20,30,ReceiptHint(r)+L.T("\n点击切换会话"),()=>Go(0));
+            var receipt=ReceiptHint(r);
+            Link(10,114,W-20,30,receipt+L.T("\n点击切换会话"),()=>Go(0));
+            InfoButton(g,220,129,receipt,"chat:"+r.Conversation);
         }
         void ComparePage(Graphics g) {
             var r=levelsShown.OrderByDescending(c=>c.Sample.At).First().Sample;
@@ -79,7 +81,7 @@ namespace WhaleBar {
             for(int i=0;i<3;i++){
                 int choice=i;
                 ButtonAt(g,choices[i],13+i*112,204,106,27,()=>{metric=choice;OpenPage(1);Invalidate();},
-                    new[]{L.T("所选时段的输入与输出总量 ÷ 模型响应次数，一轮可有多次调用"),L.T("过去 60 秒的实际 Token 数"),L.T("过去 60 秒同笔实扣与标准价对照，悬停查看时段合计")}[i],metric==i);
+                    new[]{L.T("所选时段的输入与输出总量 ÷ 模型响应次数，一轮可有多次调用"),L.T("过去 60 秒的实际 Token 数"),L.T("过去 60 秒同笔实扣与标准价对照，点击各档查看时段合计")}[i],metric==i);
             }
             Label(g,L.T("思考档"),18,233,52,20,11,Sub);
             if(metric==2) {

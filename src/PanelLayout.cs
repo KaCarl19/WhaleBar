@@ -16,7 +16,7 @@ namespace WhaleBar {
         int IconRows=>Math.Max(1,(Footer-180)/40);
         int CompareRows=>Math.Max(1,(Footer-252)/29);
         int ResizeEdge(Point at) {
-            if(!expanded || at.X<12*dpi || at.X>Width-12*dpi || at.Y<0 || at.Y>=Height)return 0;
+            if(!expanded || InfoOnly || at.X<12*dpi || at.X>Pixels(W,H).Width-12*dpi || at.Y<0 || at.Y>=Height)return 0;
             return at.Y<6*dpi?-1:at.Y>=Height-8*dpi?1:0;
         }
         void DrawHandles(Graphics g) {
@@ -34,7 +34,7 @@ namespace WhaleBar {
         }
         void RememberPanelOrigin(Rectangle area) {
             if(side!=0)MoveToEdge(area,GripCenter(area,Bounds,Pixels(Grip,DrawerHeight).Height));
-            else home=ResizeOrigin(area,Bounds,Pixels(CompactWidth,BarH));
+            else home=ResizeOrigin(area,InfoOpen?new Rectangle(restoreLeft,Top,Pixels(W,H).Width,Height):Bounds,Pixels(CompactWidth,BarH));
         }
         void FitPanel() {
             if(!expanded || resizeEdge!=0)return;
@@ -42,14 +42,14 @@ namespace WhaleBar {
             int desired=PreferredHeight(work);
             if(panelHeight==desired)return;
             panelHeight=desired;
-            ApplySize(ResizeOrigin(work,Bounds,Pixels(W,H)));
-            mouse=PointToClient(Cursor.Position);TrackPreview(mouse);Invalidate();
+            ApplySize(ResizeOrigin(work,Bounds,Pixels(WindowW,H)));
+            mouse=MainPoint(PointToClient(Cursor.Position));TrackPreview(mouse);Invalidate();
         }
         void BeginPanelResize(Point at) {
             sortOpen=false;resizeEdge=ResizeEdge(at);
             resizeBounds=Bounds;resizeWork=Screen.FromRectangle(Bounds).WorkingArea;
             resizeStart=Cursor.Position.Y;Capture=true;Cursor=Cursors.SizeNS;
-            hint.SetToolTip(this,null);currentTip="";Invalidate();
+            Invalidate();
         }
         void ResizePanel() {
             int delta=Cursor.Position.Y-resizeStart;
@@ -62,7 +62,7 @@ namespace WhaleBar {
             if(IsList)page=first/ListRows;
             int top=resizeEdge>0?resizeBounds.Top:resizeBounds.Bottom-Pixels(0,H).Height;
             ApplySize(new Point(resizeBounds.Left,top));
-            mouse=PointToClient(Cursor.Position);Invalidate();
+            mouse=MainPoint(PointToClient(Cursor.Position));Invalidate();
         }
         void EndPanelResize() {
             resizeEdge=0;

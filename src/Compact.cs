@@ -87,8 +87,6 @@ namespace WhaleBar {
         float fanFrom;
         int CompactWidth=>BarW+stack.Extra;
         int Mid=>expanded?25:23;
-        PlatformStack.Slot Peek=>hotSlot>=0 && hotSlot<stack.Slots.Length?stack.Slots[hotSlot]:null;
-        Activity Wave=>Peek?.Activity??activity;
         float Progress(double now)=>prefs.Motion?(float)Math.Min(1,Math.Max(0,(now-hoverAt)/.21)):1;
         float Spread(double now) {
             float remaining=1-Progress(now);
@@ -110,10 +108,8 @@ namespace WhaleBar {
             int slot=stack.Hit(x,y,Mid,Spread(now));
             int column=Activity.Hit(x,y,GraphX,Mid,GraphWidth);
             if(hotSlot==slot && hotColumn==column)return;
-            var previous=Wave;
             fanFrom=Spread(now);hoverAt=now;
             hotSlot=slot;hotColumn=column;
-            if(prefs.Motion)Wave.EnterFrom(previous,now);
             StartFrames();
             Invalidate();
         }
@@ -125,12 +121,12 @@ namespace WhaleBar {
                 var r=s.Last;
                 string detail=s.Key=="+"?s.Breakdown:data.Title(r.Conversation)+"\n"+L.T(r.Evidence)+" "+r.Model.Or(L.T("未知"))+
                     L.T("  ·  思考 ")+LevelName(r.Level)+ChangeHint(r.Conversation)+QuickAdvice(r);
-                Link(left,Mid-19,right-left,38,s.Name+"   "+s.Activity.Total.ToString("N0")+L.T(" Token / 分\n")+detail,Toggle);
+                Link(left,Mid-19,right-left,38,s.Name+"   "+s.Activity.Total.ToString("N0")+L.T(" Token / 分\n")+detail,infoKey:"platform:"+s.Key);
             }
             float pitch=GraphWidth/(float)Activity.N;
             for(int i=0;i<Activity.N;i++)
                 Link(GraphX+i*pitch,Mid-17,pitch,34,Bucket(i)+"  ·  "+activity.Values[i].ToString("N0")+" Token\n"+
-                    (selected==""?L.T("全部会话"):L.T("已锁定会话"))+L.T("  ·  每柱 5 秒"),Toggle);
+                    (selected==""?L.T("全部会话"):L.T("已锁定会话"))+L.T("  ·  每柱 5 秒"),infoKey:"column:"+i);
         }
         static string Bucket(int i)=>i==Activity.N-1?L.T("最近 5 秒"):(Activity.N-i-1)*5+"–"+(Activity.N-i)*5+L.T(" 秒前");
     }

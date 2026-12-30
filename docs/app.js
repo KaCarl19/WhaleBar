@@ -16,14 +16,14 @@
     return samples.map(([title,icon,platform,model,source,level,total,rate,cpu,mb,kind,effort,reason],i)=>
       ({title,icon,platform,model,source,level,total,rate,cpu,mb,kind,effort,reason,i,base:rate}));
   }
-  let chats=initial(), active=null, preview=null, tab=0, page='list', sort=0, cycle=0, period=60;
+  let chats=initial(), active=null, tab=0, page='list', sort=0, cycle=0, period=60;
   let paused=matchMedia('(prefers-reduced-motion: reduce)').matches, skin=0, tone=0, timer;
   let compact=false, side=0, position=null, pointer=null, oldModel='', changed=-1;
   const fmt = n => n.toLocaleString('en-US');
   const k = n => (n/1000).toFixed(1)+'k';
   const icon = (n,s) => '<i aria-hidden="true" class="icon" style="--i:'+n+(s==null?'':';--style:'+s)+'"></i>';
   const btn = (action,label,title='',on=null) => '<button type="button" data-do="'+action+'"'+
-    (title?' title="'+title+'" aria-label="'+title+'"':'')+(on===null?'':' aria-pressed="'+on+'"')+'>'+label+'</button>';
+    (title?' aria-label="'+title+'"':'')+(on===null?'':' aria-pressed="'+on+'"')+'>'+label+'</button>';
   const line = (key,val,action) => '<'+(action?'button data-do="'+action+'"':'div')+' class="line"><b>'+key+'</b><strong>'+val+(action?'　›':'')+'</strong></'+(action?'button':'div')+'>';
   function note(text) {
     clearTimeout(timer);$('note').textContent=text;$('note').classList.toggle('show',!!text);
@@ -34,12 +34,7 @@
     $('tones').innerHTML=colors.map(([name,color],i)=>btn('tone'+i,'<i style="background:'+color+'"></i>',name,tone===i)).join('');
     $('tabs').innerHTML=names.map((n,i)=>btn('tab'+i,n,'',tab===i)).join('');
     $('wave').innerHTML='<i></i>'.repeat(12);
-    $('stack').innerHTML=chats.map(c=>btn('chat'+c.i,icon(c.icon),c.platform+' · '+c.title)).join('');
-    for(const el of $('stack').children) {
-      const index=Number(el.dataset.do.slice(-1));
-      el.onpointerenter=el.onfocus=()=>{preview=index;update();};
-      el.onpointerleave=el.onblur=()=>{preview=null;update();};
-    }
+    $('stack').innerHTML=chats.map(c=>btn('info'+c.i,icon(c.icon),c.platform+' · 查看平台用量',false)).join('');
     applyStyle();choosePause(paused);
   }
   function applyStyle(){
@@ -51,19 +46,17 @@
   }
   function choosePause(state){
     paused=state;
-    $('pause').title=paused?'继续动画':'暂停动画';
-    $('pause').setAttribute('aria-label',$('pause').title);
+    $('pause').setAttribute('aria-label',paused?'继续动画':'暂停动画');
     $('pause').innerHTML='<svg viewBox="0 0 24 24">'+(paused?'<path d="M7 5l11 7-11 7Z"/>':'<path d="M8 5v14M16 5v14"/>')+'</svg>';
     meter.classList.toggle('paused',paused);
   }
   function update(){
-    const id=preview??active;
+    const id=active;
     const pool=id==null?chats:[chats[id]];
     const sum=key=>pool.reduce((a,c)=>a+c[key],0);
     $('speed').textContent=k(sum('rate'));
     $('scope').textContent=active==null?'4 个活跃':'全部会话 ‹';
     $('load').textContent='CPU '+sum('cpu').toFixed(1)+'%　'+sum('mb')+' MB';
-    $('status').textContent=preview==null?'模拟数据':chats[preview].platform;
     Array.from($('wave').children).forEach((bar,i)=>{
       const t=(cycle+i+(id??0)*2)*.8;
       bar.style.height=(5+Math.round(24*Math.abs(Math.sin(t)*Math.cos(t*.31))))+'px';
@@ -80,10 +73,11 @@
     if(sort===1)list.sort((a,b)=>a.total-b.total);
     if(sort===2)list.sort((a,b)=>b.cpu-a.cpu);
     let view='', foot=btn('window','近 '+(period===360?'6 小时':period+' 分钟')+' ﹀')+'<span id="period"></span>'+btn('sort',['累计 ↓','累计 ↑','CPU ↓'][sort]);
+    const inspect=t=>btn('info'+t.i,'i','查看「'+t.title+'」详细信息',false);
     if(tab===0 && page==='list'){
-      view=list.map(t=>'<button class="row'+(changed===t.i?' active':'')+'" data-do="chat'+t.i+'">'+
+      view=list.map(t=>'<div class="entry"><button class="row'+(changed===t.i?' active':'')+'" data-do="chat'+t.i+'">'+
         icon(t.icon)+'<span class="info"><span class="title"><b>'+t.title+'</b><strong data-total="'+t.i+'">'+k(t.total)+' tk</strong></span>'+
-        '<span class="model"><span>'+(changed===t.i?'↗ 路由变更':t.source)+'　'+t.model+'</span><em>思考 '+t.level+'</em></span></span></button>').join('');
+        '<span class="model"><span>'+(changed===t.i?'↗ 路由变更':t.source)+'　'+t.model+'</span><em>思考 '+t.level+'</em></span></span></button>'+inspect(t)+'</div>').join('');
     } else if(tab===0){
       view=back+'<div class="block">会话累计 Token<strong id="exact">'+fmt(c.total)+'</strong></div>'+
         line(c.source+'模型',c.model+' · '+c.level,'tab1')+line('电脑占用',c.cpu+'%　'+c.mb+' MB','tab4');
@@ -104,8 +98,8 @@
         line('近一小时消耗', [6,9,3,2][c.i]+' 个百分点')+line('本轮重置时间','18:00 北京时间');
       foot='<span>账号额度无法按会话分摊</span>'+btn('all','切换会话 ›');
     } else if(tab===4){
-      view=list.map(t=>'<button class="row'+(active===t.i?' active':'')+'" data-do="chat'+t.i+'">'+icon(t.icon)+
-        '<span class="info"><span class="title"><b>'+t.title+'</b><strong>'+t.mb+' MB</strong></span><span class="model">工具进程 <em>CPU '+t.cpu+'%</em></span></span></button>').join('');
+      view=list.map(t=>'<div class="entry"><button class="row'+(active===t.i?' active':'')+'" data-do="chat'+t.i+'">'+icon(t.icon)+
+        '<span class="info"><span class="title"><b>'+t.title+'</b><strong>'+t.mb+' MB</strong></span><span class="model">工具进程 <em>CPU '+t.cpu+'%</em></span></span></button>'+inspect(t)+'</div>').join('');
       foot='<span>共享部分不分摊</span>'+btn('sort',['累计 ↓','累计 ↑','CPU ↓'][sort]);
     } else {
       view=line('平台图标',skins[skin],'skin'+(skin+1)%4)+line('浮窗配色',colors[tone][0],'tone'+(tone+1)%4)+
@@ -142,19 +136,67 @@
     meter.classList.remove('docked');side=0;$('grip').hidden=true;
     compact=!show;meter.classList.toggle('compact',compact);
     $('toggle').setAttribute('aria-expanded',show);$('toggle').setAttribute('aria-label',show?'收起浮窗':'展开浮窗');
-    $('hint').textContent=show?'拖动顶部试试贴边，点会话看详情':'悬停图标查看单个平台的用量';
+    $('hint').textContent=show?'点 ⓘ 查看侧栏，拖动顶部试试贴边':'点击平台图标查看用量';
     if(edge)move(edge<0?-stage.getBoundingClientRect().left:innerWidth,position.y);
     else if(position)move(position.x,position.y);
   }
   function reposition(){
     expand();position=null;meter.style.removeProperty('transform');meter.style.removeProperty('left');meter.style.removeProperty('top');
   }
+  const details=$('details');
+  let detailKey='', fromCompact=false, trigger=null;
+  function fitDetails(){
+    if(details.hidden)return;
+    const r=meter.getBoundingClientRect();
+    const left=r.left, right=document.documentElement.clientWidth-r.right;
+    meter.classList.toggle('inside',Math.max(left,right)<286);
+    meter.classList.toggle('left',left>right);
+  }
+  function hideDetails(restore=false){
+    if(details.hidden)return;
+    meter.classList.remove('showInfo','inside','left');
+    details.hidden=true;
+    detailKey='';
+    for(const b of meter.querySelectorAll('[data-do^="info"],#wave'))b.setAttribute('aria-pressed','false');
+    if(restore && fromCompact)expand(false);
+    if(restore)trigger?.focus({preventScroll:true});
+    trigger=null;
+  }
+  function showDetails(key,button){
+    if(detailKey===key){hideDetails(true);return;}
+    if(details.hidden)fromCompact=compact;
+    if(compact)expand();
+    detailKey=key;trigger=button;
+    const t=key==='summary'?null:chats[Number(key.slice(-1))];
+    const pool=active===null?chats:[chats[active]];
+    const fields=t?[
+      [t.title,t.platform],[t.source+'模型',t.model],['思考强度',t.level],
+      ['最近 60 秒',fmt(t.rate)+' Token'],['会话累计',fmt(t.total)+' Token'],
+      ['工具进程','CPU '+t.cpu+'% · '+t.mb+' MB'],['本轮建议',t.reason]
+    ]:[
+      [active===null?'全部会话':pool[0].title,'最近 60 秒'],
+      ['合计',fmt(pool.reduce((n,c)=>n+c.rate,0))+' Token'],
+      ...pool.map(c=>[c.platform,fmt(c.rate)+' Token']),
+      ['电脑占用',$('load').textContent]
+    ];
+    if(t && changed===t.i)fields.splice(2,0,['上一模型',oldModel]);
+    $('stamp').textContent='点击时  '+new Date().toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'})+'  UTC+8';
+    $('facts').replaceChildren(...fields.map(([label,value])=>{
+      const row=document.createElement('div'), title=document.createElement('b');
+      title.textContent=label;row.append(title,value);return row;
+    }));
+    details.hidden=false;meter.classList.add('showInfo');fitDetails();
+    $('facts').scrollTop=0;
+    for(const b of meter.querySelectorAll('[data-do^="info"],#wave'))b.setAttribute('aria-pressed',b.dataset.do===key);
+    if(meter.classList.contains('inside'))$('dismiss').focus({preventScroll:true});
+  }
   function action(key){
+    hideDetails();
     let match=/^(tab|skin|tone|chat)(\d)$/.exec(key);
     if(match){
       const n=Number(match[2]);
       switch(match[1]){
-        case 'chat': active=n;tab=0;page='detail';preview=null;expand();break;
+        case 'chat': active=n;tab=0;page='detail';expand();break;
         case 'tab': tab=n;page='list';if(n===0||n>=4)active=null;else active??=0;break;
         case 'skin': skin=n;break;
         case 'tone': tone=n;break;
@@ -172,19 +214,21 @@
         tab=0;page='list';active=null;expand();note('模拟路由变更　'+oldModel+' → '+t.model);break;
       }
       case 'reset':
-        chats=initial();cycle=tab=skin=tone=sort=0;period=60;changed=-1;preview=active=null;
+        chats=initial();cycle=tab=skin=tone=sort=0;period=60;changed=-1;active=null;
         page='list';reposition();choosePause(matchMedia('(prefers-reduced-motion: reduce)').matches);note('');break;
     }
     render();
   }
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
-    if(b.id==='toggle'||b.id==='grip'){expand(compact||!!side);return;}
+    if(b.id==='dismiss'){hideDetails(true);return;}
+    if(/^info\d$|^summary$/.test(b.dataset.do)){showDetails(b.dataset.do,b);return;}
+    if(b.id==='toggle'||b.id==='grip'){hideDetails();expand(compact||!!side);return;}
     if(b.id==='scope'){action('all');return;}
     action(b.dataset.do||b.id);
   });
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){if(side)expand();else if(tab||page==='detail')action('all');else expand(compact);}
+    if(e.key==='Escape'){if(!details.hidden)hideDetails(true);else if(side)expand();else if(tab||page==='detail')action('all');else expand(compact);}
   });
   drag.addEventListener('pointerdown',e=>{
     if(e.button!==0||e.target.closest('button'))return;
@@ -196,6 +240,7 @@
     if(!pointer||e.pointerId!==pointer.id)return;
     if(Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>4)pointer.dragged=true;
     if(pointer.dragged){
+      hideDetails();
       const box=stage.getBoundingClientRect();
       move(e.clientX-pointer.dx-box.left,e.clientY-pointer.dy-box.top);
     }
@@ -203,18 +248,19 @@
   window.addEventListener('pointerup',e=>{
     if(!pointer||e.pointerId!==pointer.id)return;
     const rect=meter.getBoundingClientRect();
-    if(!pointer.dragged)expand(compact);
+    if(!pointer.dragged){if(compact)expand();else showDetails('summary',$('wave'));}
     else if(rect.left<12||rect.right>innerWidth-12)dock(e.clientX<innerWidth/2?-1:1);
     pointer=null;
   });
   drag.addEventListener('lostpointercapture',()=>pointer=null);
-  window.addEventListener('resize',()=>{if(side)dock(side);else if(position)move(position.x,position.y);});
+  window.addEventListener('resize',()=>{if(side)dock(side);else if(position)move(position.x,position.y);fitDetails();});
   setup();render();
   function followHash(){
     const code=location.hash.slice(1);
     if(ids.includes(code))action('tab'+ids.indexOf(code));
     if(code==='route')action(code);
-    if(code==='compact')expand(false);
+    if(code==='compact'){hideDetails();expand(false);}
+    if(code==='info')showDetails('info0',$('stack').firstElementChild);
     if(code==='avatars')action('skin2');
   }
   window.addEventListener('hashchange',followHash);followHash();

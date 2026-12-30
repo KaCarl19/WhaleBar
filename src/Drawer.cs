@@ -9,8 +9,7 @@ namespace WhaleBar {
         const int Grip=46, DrawerHeight=98;
         int side,offsetX;
         double travel,startTravel,desired,slideAt;
-        bool sliding,waitForExit;
-        readonly Timer leaveDelay=new Timer{Interval=270};
+        bool sliding;
         bool InDrawer=>side!=0 && !expanded;
         int ContentX=>side<0?Grip:W-Grip-CompactWidth;
         int GripX=>side<0?0:W-Grip;
@@ -50,7 +49,7 @@ namespace WhaleBar {
             Save();
         }
         void ResetSlide() {
-            leaveDelay.Stop();sliding=waitForExit=false;desired=travel=startTravel=0;
+            sliding=false;desired=travel=startTravel=0;
             hotSlot=hotColumn=-1;fanFrom=0;hoverAt=-1;
         }
         void LayoutDrawer() {
@@ -64,9 +63,6 @@ namespace WhaleBar {
         }
         void Slide(bool open) {
             if(!InDrawer || drag.HasValue || closing)return;
-            if(open && waitForExit)return;
-            if(!open)waitForExit=false;
-            if(open)leaveDelay.Stop();
             double end=open?1:0;
             if(desired==end && (sliding || travel==end))return;
             startTravel=travel;desired=end;slideAt=clock.Elapsed.TotalSeconds;
@@ -95,7 +91,6 @@ namespace WhaleBar {
                     Position(false);
                 }
             }else ResizeBar();
-            if(InDrawer && !Bounds.Contains(Cursor.Position))leaveDelay.Start();
             Save();
         }
         void DrawDrawer(Graphics g) {
@@ -108,22 +103,21 @@ namespace WhaleBar {
                 offsetX=ContentX;g.TranslateTransform(offsetX,0);
                 Summary(g);
                 Link(0,0,CompactWidth,H,BarTip(),Toggle);PreviewLinks();
-                var activityNow=Wave;
-                float total=Math.Max(1,activityNow.Total);
+                float total=Math.Max(1,activity.Total);
                 float span=(CompactWidth-40)*.5f;
                 void Metric(int start,string name,long count,Color tone) {
                     Dot(g,tone,start+3,62,3);
                     Label(g,name,start+10,50,36,23,11.5f,Sub);
                     float lift=Over("drawer"+name,start,47,span,42,true);
-                    long shown=(long)Math.Round(Smooth("count"+name,count,Peek?.Key??selected,.32,true));
+                    long shown=(long)Math.Round(Smooth("count"+name,count,selected,.32,true));
                     Label(g,Rate(shown),start+37,49-lift,span-37,24,13,Blend(Ocean.Text,tone,lift),true,2,true);
                     Box(g,start,77,span,4,2,Line);
                     float fill=(float)Smooth("level"+name,count>0?Math.Max(4,span*count/total):0,null,.32,true);
                     Box(g,start,77-lift*.5f,fill,4+lift,2,tone);
-                    Link(start,47,span,42,name+"  "+count.ToString("N0")+L.T(" Token / 分"),Toggle);
+                    Link(start,47,span,42,name+"  "+count.ToString("N0")+L.T(" Token / 分"),infoKey:"metric:"+name);
                 }
-                Metric(13,L.T("输入"),activityNow.Input,InputTone);
-                Metric(CompactWidth/2+7,L.T("输出"),activityNow.Output,OutputTone);
+                Metric(13,L.T("输入"),activity.Input,InputTone);
+                Metric(CompactWidth/2+7,L.T("输出"),activity.Output,OutputTone);
                 g.Restore(save);offsetX=0;
                 Box(g,side<0?Grip:W-Grip-1,13,1,H-26,.5f,Line);
             }
@@ -139,9 +133,11 @@ namespace WhaleBar {
                     Dot(g,Color.FromArgb(155,Ocean.Text),dx,81-(h-6)*activity.Sweep(clock.Elapsed.TotalSeconds),2.3f);
             }
             Rail(x-6,activity.Input,InputTone);Rail(x+6,activity.Output,OutputTone);
-            Link(GripX,0,Grip,H,L.T("近一分钟   输入 ")+Count(activity.Input)+L.T("   输出 ")+Count(activity.Output)+
+            var tip=L.T("近一分钟   输入 ")+Count(activity.Input)+L.T("   输出 ")+Count(activity.Output)+
                 (recentAlert==null?"":"\n"+data.Title(recentAlert.Key)+AlertHint(recentAlert.Key))+
-                L.T("\n悬停拉开  ·  点击详情  ·  拖离边缘恢复横条"),Toggle);
+                L.T("\n点图标开合预览，点下方色条查看会话。");
+            Link(GripX,0,Grip,40,tip,()=>Slide(desired==0));
+            Link(GripX,40,Grip,H-40,tip,Toggle);
         }
     }
 }

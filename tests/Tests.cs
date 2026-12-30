@@ -7,6 +7,97 @@ using System.Web.Script.Serialization;
 using System.Diagnostics;
 namespace WhaleBar {
     sealed partial class Float {
+        internal bool CheckInfoPanel(Snapshot sample) {
+            data=sample;RefreshView();
+            var work=System.Windows.Forms.Screen.FromRectangle(Bounds).WorkingArea;
+            bool wide=ExtraWidth(work.Width,dpi)>0;
+            string conversation=sample.Rows[0].Conversation;
+            Point Spot(int x,int y)=>new Point(MainX+(int)Math.Round(x*dpi),(int)Math.Round(y*dpi));
+            Hit At(int x,int y)=>HitAt(MainPoint(Spot(x,y)));
+            void Click(int x,int y,bool shift=false)=>ActivateHit(At(x,y),shift);
+            void Escape()=>OnKeyDown(new System.Windows.Forms.KeyEventArgs(System.Windows.Forms.Keys.Escape));
+            void PaintSample(string file=null) {
+                using(var bmp=new Bitmap(Width,Height))using(var g=Graphics.FromImage(bmp)) {
+                    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    g.ScaleTransform(dpi,dpi);g.Clear(Ocean.Ink);Render(g);
+                    if(file!=null)bmp.Save(Path.Combine("out",file+"-"+L.Code+".png"));
+                }
+            }
+            PaintSample();
+            var small=Bounds;
+            TrackPreview(Spot(25,23));TrackPreview(Spot(GraphX+2,23));PaintSample();
+            if(InfoOpen || Bounds!=small || expanded)return false;
+            Click(25,23);PaintSample();
+            if(!InfoOpen || !infoKey.StartsWith("platform:") || !expanded)return false;
+            Escape();
+            if(InfoOpen || expanded || Bounds!=small)return false;
+            PaintSample();Click(GraphX+2,23);PaintSample();
+            if(!InfoOpen || !infoKey.StartsWith("column:"))return false;
+            Escape();
+            foreach(int edge in new[]{-1,1}) {
+                SetSide(edge);PaintSample();
+                var grip=Bounds;
+                Click(GripX+23,22);PaintSample();
+                if(expanded || travel!=1 || Width<=grip.Width)return false;
+                Escape();PaintSample();
+                if(Bounds!=grip)return false;
+                Click(GripX+23,60);PaintSample();
+                var panel=Bounds;
+                var hit=At(201,Body+14);
+                if(hit.InfoKey!="chat:"+conversation)return false;
+                string title=sample.Titles[conversation];
+                try {
+                    // A fresh receipt may arrive before mouse-up.
+                    sample.Titles[conversation]="Different chat";
+                    RefreshView();PaintSample();
+                    ActivateHit(hit,false);PaintSample(edge<0?"side-right":"side-left");
+                    if(!InfoOpen || infoLines[0]!=title || !infoLines.Any(t=>t.Contains("gpt-6.3-astra")))return false;
+                    if(!work.Contains(Bounds) || wide && (infoLeft!=(edge>0) || Left+MainX!=panel.Left))return false;
+                    int x=InfoX+(InfoOnly?W:infoExtra)-24;
+                    if(At(x,24)?.InfoKey!="close" || !OverInfo(MainPoint(Spot(x,24))))return false;
+                    RefreshView();PaintSample();
+                    if(infoLines[0]!=title || selected!="" || threadDetails)return false;
+                    Click(x,24);
+                } finally {sample.Titles[conversation]=title;}
+                if(InfoOpen || Bounds!=panel)return false;
+                PaintSample();Click(201,Body+14);PaintSample();
+                if(wide)Click(201,Body+14);else Escape();
+                if(InfoOpen || Bounds!=panel)return false;
+                ShowInfo("long",string.Join("\n",Enumerable.Repeat("Read this entry",60)));
+                PaintSample();
+                if(infoLimit<=0)return false;
+                Click(InfoX+(InfoOnly?W:infoExtra)-26,H-21);
+                if(infoScroll<=0 || page!=0)return false;
+                var track=MainPoint(Spot(InfoX+InfoWidthNow-8,InfoTop+InfoHeight-2));
+                if(!OnInfoTrack(track))return false;
+                BeginInfoScroll(track);
+                if(infoScroll!=infoLimit)return false;
+                DragInfoScroll(MainPoint(Spot(InfoX+InfoWidthNow-8,InfoTop)));
+                infoGrab=null;Capture=false;
+                if(infoScroll!=0)return false;
+                ScrollInfo(50000);
+                if(infoScroll!=infoLimit)return false;
+                ScrollInfo(-50000);
+                if(infoScroll!=0)return false;
+                Escape();PaintSample();
+                Click(93,130,true);PaintSample();
+                if(!InfoOpen || threadDetails || selected!="")return false;
+                Escape();PaintSample();Click(93,130);PaintSample();
+                if(!threadDetails || selected!=conversation || InfoOpen)return false;
+                Click(52,185);PaintSample();
+                if(!InfoOpen || !threadDetails)return false;
+                Escape();Escape();Go(4);PaintSample();
+                Click(218,Body+14);PaintSample();
+                if(infoKey!="resource:"+conversation || selected!="")return false;
+                Go(5);PaintSample();
+                bool before=prefs.Analyze;
+                Click(282,Body+106);PaintSample();
+                if(!InfoOpen || prefs.Analyze!=before)return false;
+                Go(0);Expand(false);
+                if(InfoOpen || Bounds!=grip)return false;
+            }
+            return true;
+        }
         internal bool RenderUpdates(Snapshot sample,GitHubRelease available,GitHubRelease current) {
             data=sample;expanded=true;Go(5);
             using(var bmp=new Bitmap(PanelW*5,PanelH))using(var g=Graphics.FromImage(bmp)) {
@@ -857,10 +948,13 @@ namespace WhaleBar {
             var b=new Book();
             Notice.Claude(b,new Receipt{Provider="anthropic",Source="Claude",Session="test"},"refusal","","");
             var n=b.Notices.Values.Single();string original=n.Detail;
+            Check(Float.ExtraWidth(650,1)==292 && Float.ExtraWidth(1170,2)==229 &&
+                Float.ExtraWidth(1024,2)==0,"side panel widths at 100% and 200% scaling");
             foreach(string code in L.Codes.Skip(1)) {
                 var p=Prefs.Parse(Json.Serialize(new Prefs{Motion=false,Language=code,Pin=false,SortIndex=3}));
                 Check(p.Language==code && !p.Pin && p.SortIndex==3,"preference round-trip "+code);
                 using(var form=new Float(p))Check(form.RenderLanguageFixture(sample),"navigation and task picker "+code);
+                using(var form=new Float(p))Check(form.CheckInfoPanel(sample),"side panel, stable selection, shortcuts, scrolling and both edges "+code);
                 using(var form=new Float(p))Check(form.RenderUpdates(sample,ReadRelease(Stable("v99.1.0")),
                     ReadRelease(Stable("v"+GitHubRelease.Current))),"inline update states "+code);
                 Check(L.Code==code && (code==L.Chinese || L.Read(code).Count>500 && n.Detail!=original),"embedded language and existing alert "+code);
