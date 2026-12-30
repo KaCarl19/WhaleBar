@@ -46,6 +46,7 @@ Codex · OpenAI · Claude · Gemini · DeepSeek · Qwen · Kimi · Grok · Mistr
 
 1. 安裝 Windows x64 版 MSI，或將免安裝版 ZIP 完整解壓縮，再執行 `WhaleBar.exe`。
 2. 照常使用 Codex、Claude Code、Gemini CLI 等用戶端。浮窗會自動尋找支援的本機記錄檔，第一次掃描可能需要幾秒。
+4. 按右鍵選擇「檢查 GitHub 更新」，或開啟「設定 → 軟體更新」。僅在手動檢查時連線。若有新版本，可透過瀏覽器下載 MSI 或 ZIP。先結束舊版，再安裝或解壓縮。
 3. 點平台圖示鎖定對話，點模型名稱查看建議，按 Esc 返回。拖曳浮窗上緣或下緣可調整高度。按右鍵開啟「語言 · Language」切換介面語言。
 
 桌面版使用 .NET Framework 4.8，無須登入 WhaleBar，也不會修改 Proxy、憑證或 AI 用戶端。其他 API 可使用隨附的 [Python 轉接器](bridge/whalebar.py) 提供用量紀錄。

@@ -46,6 +46,7 @@ Choose one set for the entire widget or mix and match by platform. [Try pixel ar
 
 1. Run the Windows x64 MSI installer or extract the entire portable ZIP and launch `WhaleBar.exe`.
 2. Use Codex, Claude Code or Gemini CLI as usual. WhaleBar automatically detects supported local logs. The first scan can take a few seconds.
+4. Right-click **Check GitHub for updates** or go to **Settings → Update**. WhaleBar contacts GitHub only when you check. Download the MSI or ZIP in your browser and quit WhaleBar before installing or extracting the new version.
 3. Click a provider icon to pin a chat. Click a model name for suggestions and press Esc to go back. Drag the top or bottom edge to resize. Right-click and choose **Language** to change the interface language.
 
 WhaleBar uses .NET Framework 4.8. It needs no account and leaves proxies, certificates and AI client settings untouched. For other APIs, use the bundled [Python adapter](bridge/whalebar.py) to report usage.

@@ -14,6 +14,11 @@ $languages = @('zh-TW','en','ja','ko' | ForEach-Object {
     "/resource:$($_.FullName),WhaleBar.lang.$($_.Name)"
 })
 New-Item -ItemType Directory -Path out -Force | Out-Null
+# Keep the EXE, GitHub check and MSI on the same version as the application manifest.
+$version = [version]([xml](Get-Content -LiteralPath src\app.manifest -Raw)).assembly.assemblyIdentity.version
+if ($version.Revision -ne 0) { throw 'WhaleBar uses three-part release versions.' }
+Set-Content -LiteralPath out\Version.cs -Encoding ASCII -Value ('[assembly:System.Reflection.AssemblyVersion("' + $version + '")]')
+$src = @($src) + 'out\Version.cs'
 if ($Inspect) {
     & dotnet $csc $opts $languages /target:exe /out:out\Inspect.exe /main:Inspect $src tests\Inspect.cs
     if ($LASTEXITCODE) { throw 'Inspection build failed' }
@@ -53,5 +58,9 @@ if ($Package) {
     if ($LASTEXITCODE) { throw 'Installer compiler failed' }
     & .\out\Installer.exe
     if ($LASTEXITCODE) { throw 'Installer generation failed' }
+    $sums = foreach ($name in 'WhaleBar-Setup-x64.msi','WhaleBar-Windows-x64.zip') {
+        (Get-FileHash -Algorithm SHA256 -LiteralPath "release\$name").Hash.ToLowerInvariant() + '  ' + $name
+    }
+    Set-Content -Encoding ASCII -LiteralPath release\SHA256SUMS.txt -Value $sums
     if ($Test) { & .\tests\Installer.ps1 }
 }

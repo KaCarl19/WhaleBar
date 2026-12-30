@@ -7,6 +7,31 @@ using System.Web.Script.Serialization;
 using System.Diagnostics;
 namespace WhaleBar {
     sealed partial class Float {
+        internal bool RenderUpdates(Snapshot sample,GitHubRelease available,GitHubRelease current) {
+            data=sample;expanded=true;Go(5);
+            using(var bmp=new Bitmap(PanelW*5,PanelH))using(var g=Graphics.FromImage(bmp)) {
+                g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Ocean.Ink);
+                void Render(int column) {
+                    hits.Clear();g.ResetTransform();g.TranslateTransform(column*PanelW,0);
+                    Header(g);Details(g);
+                }
+                Render(0);
+                hits.Last(h=>h.Area.Contains(316,361)).Click();
+                if(pane!=Pane.Updates || updateCheck!=null || release!=null)return false;
+                Render(1);
+                if(!hits.Any(h=>h.Tip==L.T("检查 GitHub 更新") && h.Click!=null))return false;
+                release=available;Render(2);
+                if(!hits.Any(h=>h.Tip==available.MsiUrl) || !hits.Any(h=>h.Tip==available.ZipUrl))return false;
+                release=current;Render(3);
+                if(hits.Any(h=>h.Tip.Contains("/download/")))return false;
+                release=null;checkFailed=true;Render(4);
+                if(!hits.Any(h=>h.Tip==GitHubRelease.Releases+"latest"))return false;
+                hits.Last(h=>h.Area.Contains(20,126)).Click();
+                bmp.Save(Path.Combine("out","updates-"+L.Code+".png"));
+                return tab==5 && pane==Pane.Main;
+            }
+        }
         internal bool RenderLanguageFixture(Snapshot sample) {
             data=sample;expanded=true;
             var r=data.Rows[0];
@@ -783,6 +808,38 @@ namespace WhaleBar {
                 Check(issue.Partial && issue.Records().Length==0,"missing is not zero");
             }
         }
+        static GitHubRelease ReadRelease(string json) {
+            using(var stream=new MemoryStream(Encoding.UTF8.GetBytes(json)))return GitHubRelease.Read(stream);
+        }
+        static string Stable(string tag)=>Json.Serialize(new {
+            tag_name=tag, draft=false, prerelease=false,html_url="https://example.invalid/",
+            assets=new[] {
+                new { name=GitHubRelease.Installer, state="uploaded",browser_download_url="file:///bad" },
+                new { name=GitHubRelease.Portable, state="uploaded",browser_download_url="https://example.invalid/" }
+            }
+        });
+        static void Updates() {
+            var current=GitHubRelease.Current;
+            var next="v"+current.Major+"."+(current.Minor+10)+".0";
+            var found=ReadRelease(Stable(next));
+            Check(found.Newer && !ReadRelease(Stable("v"+current)).Newer && !ReadRelease(Stable("v0.9.99")).Newer,"compare numeric stable release versions");
+            Check(found.MsiUrl==GitHubRelease.Releases+"download/"+next+"/"+GitHubRelease.Installer &&
+                found.ZipUrl==GitHubRelease.Releases+"download/"+next+"/"+GitHubRelease.Portable &&
+                found.Notes==GitHubRelease.Releases+"tag/"+next,"only generate canonical GitHub links");
+            var partial=ReadRelease(Stable(next).Replace(GitHubRelease.Installer,"other.msi"));
+            Check(partial.MsiUrl==null && partial.ZipUrl!=null && ReadRelease(Stable(next).Replace("uploaded","new")).ZipUrl==null,"missing and incomplete packages");
+            foreach(string invalid in new[]{Stable("v2.0.0-rc.1"),Stable("v2.0.0/evil"),Stable("v2.0"),Stable("v2.1.3.4"),
+                Stable("v02.0.0"),Stable("v2.0.0 ").Replace("uploaded","new"),Stable(next).Replace("false","true"),
+                Stable(next).Replace("prerelease","other"),Stable(next).Replace("draft","other"),"{}","null",new string(' ',262145)}) {
+                bool rejected=false;
+                try{ReadRelease(invalid);}catch(InvalidDataException){rejected=true;}
+                Check(rejected,"invalid or untrusted release rejected");
+            }
+            bool cancelled=false;
+            try{GitHubRelease.Fetch(new System.Threading.CancellationToken(true));}
+            catch(OperationCanceledException){cancelled=true;}
+            Check(cancelled,"cancelled check never starts a request");
+        }
         static void LanguageSupport() {
             Check(L.Resolve(L.Auto,"zh-Hant-HK")=="zh-TW" && L.Resolve("auto","zh_TW")=="zh-TW" &&
                 L.Resolve("auto","zh-Hans-HK")==L.Chinese && L.Resolve("auto","zh-CN")==L.Chinese,"Chinese script detection");
@@ -804,6 +861,8 @@ namespace WhaleBar {
                 var p=Prefs.Parse(Json.Serialize(new Prefs{Motion=false,Language=code,Pin=false,SortIndex=3}));
                 Check(p.Language==code && !p.Pin && p.SortIndex==3,"preference round-trip "+code);
                 using(var form=new Float(p))Check(form.RenderLanguageFixture(sample),"navigation and task picker "+code);
+                using(var form=new Float(p))Check(form.RenderUpdates(sample,ReadRelease(Stable("v99.1.0")),
+                    ReadRelease(Stable("v"+GitHubRelease.Current))),"inline update states "+code);
                 Check(L.Code==code && (code==L.Chinese || L.Read(code).Count>500 && n.Detail!=original),"embedded language and existing alert "+code);
                 Check(sample.Title(r.Conversation)=="设置 · Sample" && r.Model=="gpt-6.3-astra" && r.Evidence=="响应" &&
                     r.Unit=="点" && r.Estimate==estimate && L.T("unknown-key")=="unknown-key","locale independence "+code);
@@ -853,7 +912,7 @@ namespace WhaleBar {
         [STAThread] public static void Main(string[] args) {
             Alerts(args.FirstOrDefault());
             if(args.Length==1){Harnesses(args[0]);Registrations(args[0]);}
-            Codex();TitlesAndChanges();Suggestions();Providers();Api();Limits();Disk();Desktop();MeterUI();Appearance();ToolAttribution();LanguageSupport();
+            Codex();TitlesAndChanges();Suggestions();Providers();Api();Limits();Disk();Desktop();MeterUI();Appearance();ToolAttribution();Updates();LanguageSupport();
             Console.WriteLine("PASS "+count+" assertions");
         }
     }

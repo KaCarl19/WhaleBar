@@ -6,7 +6,7 @@ using static WhaleBar.Ocean;
 
 namespace WhaleBar {
     sealed partial class Float {
-        enum Pane {Main,Icons,Colors,Connect,Receipts,ProcessNames,Rates,Language}
+        enum Pane {Main,Icons,Colors,Connect,Receipts,ProcessNames,Rates,Language,Updates}
         static string LanguageLabel=>L.Code=="en"?"Language":L.T("语言")+"  ·  Language";
         void ChooseLanguage(string value) {
             prefs.Language=L.Normalize(value);
@@ -74,7 +74,7 @@ namespace WhaleBar {
             Pager(g);
         }
         void DrawPane(Graphics g) {
-            string[] titles={"",L.T("平台图标"),L.T("浮窗配色"),L.T("接入方式"),L.T("用量回执"),L.T("更多进程"),L.T("计价说明"),L.T("选择界面语言")};
+            string[] titles={"",L.T("平台图标"),L.T("浮窗配色"),L.T("接入方式"),L.T("用量回执"),L.T("更多进程"),L.T("计价说明"),L.T("选择界面语言"),L.T("GitHub 更新")};
             Arrow(g,23,128,-1,0);
             Label(g,L.T("设置"),31,114,63,28,12,Aqua);
             Link(10,112,84,31,L.T("返回设置  Esc"),()=>Go(5));
@@ -83,6 +83,7 @@ namespace WhaleBar {
             if(pane==Pane.Icons){pageLimit=(Platforms.Keys.Length+IconRows-1)/IconRows;page=Math.Min(page,pageLimit-1);IconSettings(g);return;}
             if(pane==Pane.Colors){ColorSettings(g);return;}
             if(pane==Pane.Language){LanguagePane(g);return;}
+            if(pane==Pane.Updates){UpdatePane(g);return;}
             if(pane==Pane.ProcessNames) {
                 Label(g,L.T("补充客户端进程名"),17,151,320,25,13,Ocean.Text,true);
                 Box(g,16,182,323,37,8,Sea);

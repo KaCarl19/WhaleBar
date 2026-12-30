@@ -29,6 +29,21 @@ function Read-InstallerColumn([string]$sql) {
     [void]$view.GetType().InvokeMember('Close','InvokeMethod',$null,$view,$null)
 }
 $links = @(Read-InstallerColumn 'SELECT `Directory_` FROM `Shortcut` WHERE `Target` = ''[#Exe]''')
+$exeVersion = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $actual 'WhaleBar.exe')).Version
+$version = $exeVersion.ToString(3)
+if ($version -ne (Read-InstallerColumn 'SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')) {throw 'MSI product version differs from the app'}
+if ($exeVersion.ToString() -ne (Read-InstallerColumn 'SELECT `Version` FROM `File` WHERE `File` = ''Exe''')) {throw 'MSI file version differs from the app'}
+if ($version -ne (Read-InstallerColumn 'SELECT `VersionMax` FROM `Upgrade` WHERE `ActionProperty` = ''WH_OLDER''') -or
+    $version -ne (Read-InstallerColumn 'SELECT `VersionMin` FROM `Upgrade` WHERE `ActionProperty` = ''WH_NEWER''')) {throw 'Incorrect MSI upgrade boundaries'}
+if ('{58DA7DD9-050B-4709-B56D-B55D0BD9081B}' -ne (Read-InstallerColumn 'SELECT `Value` FROM `Property` WHERE `Property` = ''UpgradeCode''')) {throw 'Upgrade family changed'}
+$zipTarget = Join-Path $target 'portable'
+Expand-Archive -LiteralPath (Join-Path $root 'release\WhaleBar-Windows-x64.zip') -DestinationPath $zipTarget
+if (@(Get-ChildItem $zipTarget -File -Recurse).Count -ne $files.Count) {throw 'Unexpected ZIP contents'}
+foreach ($file in $files) {
+    $entry = Join-Path $zipTarget ('WhaleBar\' + $file.FullName.Substring($source.Length+1))
+    if ((Get-FileHash -LiteralPath $entry).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {throw "ZIP contents mismatch on $entry"}
+}
+Write-Output "Verified ZIP, MSI and EXE version $version and upgrade boundaries"
 if($links.Count -ne 2 -or $links -notcontains 'DesktopFolder' -or $links -notcontains 'ProgramMenuFolder'){throw 'Missing application shortcut'}
 if(Read-InstallerColumn 'SELECT `Value` FROM `Property` WHERE `Property` = ''ALLUSERS'''){throw 'Expected per-user installation'}
 if((Read-InstallerColumn 'SELECT `Condition` FROM `InstallExecuteSequence` WHERE `Action` = ''RemoveExistingProducts''') -ne 'WH_OLDER'){throw 'Missing upgrade condition'}

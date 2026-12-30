@@ -8,7 +8,8 @@ using System.Text;
 
 // Build-time only. Uses the Windows Installer automation interface and Windows' cabinet tool.
 static class Installer {
-    const string Version="1.0.0", Upgrade="{58DA7DD9-050B-4709-B56D-B55D0BD9081B}";
+    static readonly string Version=AssemblyName.GetAssemblyName(Path.GetFullPath("release/WhaleBar/WhaleBar.exe")).Version.ToString(3);
+    const string Upgrade="{58DA7DD9-050B-4709-B56D-B55D0BD9081B}";
     static readonly object engine=Activator.CreateInstance(Type.GetTypeFromProgID("WindowsInstaller.Installer",true));
     static object db;
     static readonly Dictionary<string,string[]> columns=new Dictionary<string,string[]>();
@@ -97,7 +98,7 @@ static class Installer {
         void Add(string id,string component,string path,string alias=null) {
             var file=new FileInfo(Path.Combine(folder,path));
             if(!file.Exists)throw new FileNotFoundException(path);
-            Row("File",id,component,alias==null?file.Name:alias+"|"+file.Name,checked((int)file.Length),null,null,512,++seq);
+            Row("File",id,component,alias==null?file.Name:alias+"|"+file.Name,checked((int)file.Length),id=="Exe"?Version+".0":null,null,512,++seq);
             File.Copy(file.FullName,Path.Combine(work,id));
             ddf.Add(id+" "+id);
         }

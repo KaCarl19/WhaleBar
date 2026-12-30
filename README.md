@@ -46,6 +46,7 @@
 
 1. 选择 [Windows 安装包](https://github.com/KaCarl19/WhaleBar/releases/latest/download/WhaleBar-Setup-x64.msi)，或者完整解压 [便携包](https://github.com/KaCarl19/WhaleBar/releases/latest/download/WhaleBar-Windows-x64.zip) 并运行 `WhaleBar.exe`。
 2. 正常使用 Codex、Claude Code、Gemini CLI 等客户端。浮窗会自动发现支持的本机记录。第一次扫描可能需要几秒。
+4. 右键选择「检查 GitHub 更新」，或进入「设置 → 软件更新」。只在手动检查时联网。发现新版后可在浏览器下载 MSI 或 ZIP，退出旧版后再安装或解压。
 3. 点平台图标锁定会话，点模型名查看建议，按 Esc 返回。拖动窗口边沿可以调节高度。右键打开「语言 · Language」切换界面语言。
 
 桌面版使用 .NET Framework 4.8，不需要登录 WhaleBar，也不会修改代理、证书或 AI 客户端。接入其他 API 可以使用随包提供的 [Python 适配器](bridge/whalebar.py)。

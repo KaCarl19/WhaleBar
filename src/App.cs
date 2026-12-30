@@ -12,6 +12,8 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using static WhaleBar.Ocean;
 
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 namespace WhaleBar {
     public sealed class Prefs {
         public bool Pin=true, Motion=true, Snap=true, Native=true, Analyze=true, TrackTools=true;
@@ -133,7 +135,7 @@ namespace WhaleBar {
                 Tick();
             };
             FormClosed+=(s,e)=> {
-                closing=true;scan.Stop();frames.Stop();Save();
+                closing=true;updateCheck?.Cancel();scan.Stop();frames.Stop();Save();
                 if(!polling)monitor?.Dispose();
                 if(tray!=null){tray.Visible=false;tray.Icon.Dispose();tray.ContextMenuStrip.Dispose();tray.Dispose();}
                 hint.Dispose();scan.Dispose();frames.Dispose();leaveDelay.Dispose();Platforms.ReleaseArt();
@@ -152,6 +154,7 @@ namespace WhaleBar {
             menu.Closed+=(a1,b)=>{if(InDrawer && !closing)leaveDelay.Start();};
             menu.Items.Add(L.T("设置"),null,(a1,b)=>{Restore();Go(5);});
             menu.Items.Add(LanguageLabel,null,(a1,b)=>{Restore();OpenPane(Pane.Language);});
+            menu.Items.Add(L.T("检查 GitHub 更新"),null,(a1,b)=>{Restore();OpenPane(Pane.Updates);CheckForUpdates();});
             var hide=menu.Items.Add(L.T("隐藏到托盘"),null,(a1,b)=>MinimizeToTray());
             menu.Opening+=(a1,b)=>{
                 open.Text=!Visible?L.T("显示浮窗"):expanded?L.T("收起"):L.T("展开详情");

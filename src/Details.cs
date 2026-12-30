@@ -264,13 +264,17 @@ namespace WhaleBar {
             Label(g,notice,16,314,325,21,11.5f,data.Partial||savingFailed||data.Problem!=""?Gold:Sub);
             Link(12,293,W-24,44,counts+"\n"+notice+"\n"+sources);
             LineAt(g,Footer,W);
-            var links=new[]{L.T("图标"),L.T("配色"),L.T("接入"),L.T("回执"),L.T("进程"),L.T("价目")};
-            string[] tips={L.T("各平台图标与全局预设"),L.T("浮窗配色"),L.T("API 接入说明"),L.T("回执目录"),L.T("更多进程"),L.T("价目说明")};
+            var links=new[]{L.T("图标"),L.T("配色"),L.T("接入"),L.T("回执"),L.T("进程"),L.T("价目"),L.T("软件更新")};
+            string[] tips={L.T("各平台图标与全局预设"),L.T("浮窗配色"),L.T("API 接入说明"),L.T("回执目录"),L.T("更多进程"),L.T("价目说明"),L.T("GitHub 更新")};
+            Pane[] panes={Pane.Icons,Pane.Colors,Pane.Connect,Pane.Receipts,Pane.ProcessNames,Pane.Rates,Pane.Updates};
+            int[] edges={10,55,99,142,190,244,291,346};
             for(int i=0;i<links.Length;i++) {
-                int x=10+i*56,index=i;
-                float over=RowGlow(g,"pane"+i,x,Footer+5,56,34);
-                Label(g,links[i],x,Footer+5-over,56,34,12,Blend(Aqua,Ocean.Text,over),false,1);
-                Link(x,Footer+4,56,35,tips[i],()=>OpenPane((Pane)(index+1)));
+                int x=edges[i],width=edges[i+1]-x;
+                var target=panes[i];
+                float over=RowGlow(g,"pane"+i,x,Footer+5,width,34);
+                Label(g,links[i],x,Footer+5-over,width,34,11.5f,Blend(Aqua,Ocean.Text,over),false,1);
+                if(target==Pane.Updates && release?.Newer==true)Dot(g,Gold,x+width-4,Footer+12,3);
+                Link(x,Footer+4,width,35,tips[i],()=>OpenPane(target));
             }
         }
     }

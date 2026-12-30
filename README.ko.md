@@ -46,6 +46,7 @@ Codex · OpenAI · Claude · Gemini · DeepSeek · Qwen · Kimi · Grok · Mistr
 
 1. Windows x64용 MSI를 설치하거나, 포터블 ZIP을 모두 풀고 `WhaleBar.exe`를 실행하세요.
 2. Codex, Claude Code, Gemini CLI 등을 평소처럼 사용하세요. 지원되는 로컬 기록을 자동으로 찾습니다. 처음에는 몇 초 걸릴 수 있습니다.
+4. 위젯을 우클릭해 ‘GitHub 업데이트 확인’을 선택하거나 ‘설정 → 업데이트’를 여세요. 직접 확인할 때만 GitHub에 연결합니다. 브라우저에서 MSI나 ZIP을 다운로드한 다음 WhaleBar를 종료하고 설치하거나 압축을 푸세요.
 3. 플랫폼 아이콘을 누르면 세션이 고정되고, 모델명을 누르면 추천이 열립니다. Esc로 돌아가세요. 위아래 가장자리를 끌면 높이를 조절할 수 있습니다. 위젯을 우클릭한 뒤 ‘언어 · Language’에서 한국어를 선택하세요.
 
 데스크톱 앱은 .NET Framework 4.8을 사용합니다. WhaleBar에 로그인할 필요가 없으며 프록시, 인증서, AI 클라이언트 설정을 변경하지 않습니다. 다른 API는 함께 제공되는 [Python 어댑터](bridge/whalebar.py)로 사용량을 전달할 수 있습니다.
