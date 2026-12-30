@@ -66,6 +66,15 @@ small{display:block;margin-top:17px;font-size:13px;color:#19384b;text-shadow:0 1
 .entry .row{padding-right:32px}
 .entry>button+button{position:absolute;top:4px;right:0;width:29px;height:28px;display:grid;place-content:center;color:var(--sub);font:600 12px "Segoe UI",sans-serif}
 .entry>button+button::before{content:"";position:absolute;width:14px;height:14px;left:7px;top:7px;border-radius:50%;border:1px solid currentColor}
+#sections{display:flex;gap:4px}
+#sections button,#facts button{background:var(--row);border-radius:8px;padding:6px 13px;font-size:13px}
+#sections button[aria-pressed=true],#facts button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 13%,var(--row));color:var(--accent)}
+#facts button{width:100%;margin:6px 0;padding:12px}
+#facts button:hover,#sections button:hover{color:var(--accent)}
+.entry>button+button{color:var(--accent)}
+.entry>button+button[data-do=info0],.entry>.active+button{color:#eeaa5c}
+.light .entry>button+button[data-do=info0],.light .entry>.active+button{color:#a65300}
+.entry>button+button[data-do=info2]{color:var(--sub)}
 .entry>button+button:is(:hover,[aria-pressed=true]),#dismiss:hover{color:var(--accent)}
 #stack [aria-pressed=true]{outline:2px solid var(--accent)}
 #wave:hover i{opacity:1;transform:scaleY(1.12)}

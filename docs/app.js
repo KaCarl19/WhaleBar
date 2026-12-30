@@ -100,7 +100,7 @@
     } else if(tab===4){
       view=list.map(t=>'<div class="entry"><button class="row'+(active===t.i?' active':'')+'" data-do="chat'+t.i+'">'+icon(t.icon)+
         '<span class="info"><span class="title"><b>'+t.title+'</b><strong>'+t.mb+' MB</strong></span><span class="model">工具进程 <em>CPU '+t.cpu+'%</em></span></span></button>'+inspect(t)+'</div>').join('');
-      foot='<span>共享部分不分摊</span>'+btn('sort',['累计 ↓','累计 ↑','CPU ↓'][sort]);
+      foot='<span>共享 0.7% · 124 MB　不分摊</span>'+btn('sort',['累计 ↓','累计 ↑','CPU ↓'][sort]);
     } else {
       view=line('平台图标',skins[skin],'skin'+(skin+1)%4)+line('浮窗配色',colors[tone][0],'tone'+(tone+1)%4)+
         line('实时动画',paused?'已暂停':'播放中','pause')+line('停靠位置','吸附到右侧','dock')+line('显示方式','收起浮窗','compact');
@@ -162,6 +162,25 @@
     if(restore)trigger?.focus({preventScroll:true});
     trigger=null;
   }
+  const votes=['判断正确','误报','确实变差','任务变简单'];
+  let paneData;
+  function showPane(name){
+    const {chat,health,fields}=paneData;
+    const holder=$('facts');
+    holder.replaceChildren();
+    for(const b of $('sections').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.do===name);
+    if(name==='feedback'){
+      holder.innerHTML=votes.map((label,i)=>btn('vote'+i,label,'',chat.vote===i)).join('')+
+        '<small>再次点击可撤销。演示反馈仅在本页有效。</small>';
+    }else{
+      const pairs=name==='health'?health:fields;
+      for(const [label,value] of pairs){
+        const row=document.createElement('div'), title=document.createElement('b');
+        title.textContent=label;row.append(title,value);holder.append(row);
+      }
+    }
+    holder.scrollTop=0;
+  }
   function showDetails(key,button){
     if(detailKey===key){hideDetails(true);return;}
     if(details.hidden)fromCompact=compact;
@@ -181,10 +200,18 @@
     ];
     if(t && changed===t.i)fields.splice(2,0,['上一模型',oldModel]);
     $('stamp').textContent='点击时  '+new Date().toLocaleTimeString('zh-CN',{hour12:false,timeZone:'Asia/Shanghai'})+'  UTC+8';
-    $('facts').replaceChildren(...fields.map(([label,value])=>{
-      const row=document.createElement('div'), title=document.createElement('b');
-      title.textContent=label;row.append(title,value);return row;
-    }));
+    const routed=t && changed===t.i;
+    const health=t?[
+      fields[0],['会话状态',routed?'路由变更':['质量需复查','表现平稳','数据不足','表现平稳'][t.i]],
+      [t.source+'模型',t.model],
+      ...(routed?[['上一模型',oldModel],['依据','明确路由通知']]:[
+        ['可比样本',[8,12,2,9][t.i]+' 条'],
+        ['最近检查',['两次测试未通过','三次验证通过','暂无记录','一次验证通过'][t.i]]]),
+      ['建议',routed?'先核对路由记录':t.reason]
+    ]:null;
+    paneData={chat:t,health,fields};
+    $('sections').innerHTML=t?btn('health','状态')+btn('receipt','详情')+(routed?'':btn('feedback','反馈')):'详细信息';
+    showPane(t?'health':'receipt');
     details.hidden=false;meter.classList.add('showInfo');fitDetails();
     $('facts').scrollTop=0;
     for(const b of meter.querySelectorAll('[data-do^="info"],#wave'))b.setAttribute('aria-pressed',b.dataset.do===key);
@@ -222,6 +249,13 @@
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.id==='dismiss'){hideDetails(true);return;}
+    if(['health','receipt','feedback'].includes(b.dataset.do)){showPane(b.dataset.do);return;}
+    if(/^vote[0-3]$/.test(b.dataset.do)){
+      const i=Number(b.dataset.do.slice(-1)),chat=paneData.chat;
+      chat.vote=chat.vote===i?null:i;
+      for(const vote of $('facts').querySelectorAll('button'))vote.setAttribute('aria-pressed',vote.dataset.do==='vote'+chat.vote);
+      return;
+    }
     if(/^info\d$|^summary$/.test(b.dataset.do)){showDetails(b.dataset.do,b);return;}
     if(b.id==='toggle'||b.id==='grip'){hideDetails();expand(compact||!!side);return;}
     if(b.id==='scope'){action('all');return;}

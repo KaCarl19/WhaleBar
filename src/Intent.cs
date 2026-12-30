@@ -8,7 +8,8 @@ using Obj=System.Collections.Generic.Dictionary<string,object>;
 namespace WhaleBar {
     [Flags] enum Signal {
         None=0, Simple=1, Complex=2, Parallel=4, Verify=8, Long=16, Urgent=32, Budget=64, Stop=128,
-        Correct=256, Background=512, Follow=1024, Chat=2048, NoParallel=4096, NoFast=8192
+        Correct=256, Background=512, Follow=1024, Chat=2048, NoParallel=4096, NoFast=8192,
+        Instruction=16384, Context=32768, Incomplete=65536
     }
 
     // Discard text at ingestion. A timeline contains only timestamps and a small bit mask.
@@ -17,7 +18,15 @@ namespace WhaleBar {
         static readonly System.Collections.Concurrent.ConcurrentDictionary<string,Regex> rules=
             new System.Collections.Concurrent.ConcurrentDictionary<string,Regex>();
         readonly Dictionary<string,SortedDictionary<DateTime,Signal>> history=new Dictionary<string,SortedDictionary<DateTime,Signal>>();
+        // Separate coarse task categories from the three recent suggestion messages.
+        readonly Dictionary<string,SortedList<DateTime,int>> categories=new Dictionary<string,SortedList<DateTime,int>>();
         public bool Enabled=true;
+        internal int Category(string key,DateTime at) {
+            if(!Enabled || !categories.TryGetValue(key,out var list))return 0;
+            for(int i=list.Count-1;i>=0;i--)if(list.Keys[i]<=at)
+                return at-list.Keys[i]<=TimeSpan.FromMinutes(30)?list.Values[i]:0;
+            return 0;
+        }
         public static string Text(object content) {
             if(content is string simple)return simple;
             if(!(content is object[] parts))return "";
@@ -50,6 +59,9 @@ namespace WhaleBar {
             if(Has(@"节省|省点|省钱|省额度|省.{0,4}token|预算有限|成本优先|免费|(不|别|禁止).{0,6}(花费|花钱|花点|收费|付费|额外|扣点)|\b(no extra|free only|save tokens|budget|low cost)\b"))f|=Signal.Budget;
             if(Has(@"先停|暂停|停下|停止执行|等我|先问我|先别|我确认|需要确认|不要继续|别继续|不[用要]持续|不允许自动|逐步确认|只给方案|只分析|先讨论|\b(stop now|wait for|ask me|pause|do not continue)\b"))f|=Signal.Stop;
             if(Has(@"还是不|又错|没解决|未解决|返工|重做|又失败|仍然|再检查|上次.{0,10}不对|不符合|还没修好|\b(still broken|try again|incorrect|regressed|didn't work)\b"))f|=Signal.Correct;
+            if(Has(@"沒按要求|没按要求|没有按照|未按要求|忽略了我的|指示を無視|지시를 무시|\b(ignored my instructions|didn't follow my instructions)\b"))f|=Signal.Correct|Signal.Instruction;
+            if(Has(@"又忘了|忘记了之前|忘了前面|忘了剛才|前の指示を忘|이전 지시를 잊|\b(you forgot|lost the context)\b"))f|=Signal.Correct|Signal.Context;
+            if(Has(@"又漏了|还没做完|还有.+没做|漏掉了|漏れています|빠뜨렸|아직 끝나지|\b(you missed|you skipped|still incomplete)\b"))f|=Signal.Correct|Signal.Incomplete;
             if(Has(@"后台|无人值守|睡觉|不着急|不急|慢慢|明天再看|挂着|\b(background|overnight|no rush)\b"))f|=Signal.Background;
             if(Has(@"^(好[的吧]?|按你|按上|照着|就这样|接着|继续|可以[了，。 ]|那就|再来|然后|还有|go ahead|keep going|continue|yes\b)"))f|=Signal.Follow;
             if(Has(@"(不要|不用|别|禁止|不允许|关闭).{0,6}(持续模式|持久模式|persistent)|no persistent|disable persistent"))f|=Signal.Stop;
@@ -77,6 +89,12 @@ namespace WhaleBar {
         public void Add(string key,DateTime at,Signal flags) {
             if(!Enabled || flags==Signal.None)return;
             if(!history.TryGetValue(key,out var list))history[key]=list=new SortedDictionary<DateTime,Signal>();
+            if(!categories.TryGetValue(key,out var kinds))categories[key]=kinds=new SortedList<DateTime,int>();
+            const Signal task=Signal.Simple|Signal.Complex|Signal.Parallel|Signal.Verify|Signal.Long;
+            int band=(int)(flags&task);
+            if(band==0 && (flags&(Signal.Follow|Signal.Correct))!=0)band=Category(key,at);
+            kinds[at]=band;
+            while(kinds.Count>128)kinds.RemoveAt(0);
             list[at]=flags;
             while(list.Count>3)list.Remove(list.First().Key);
         }
@@ -84,9 +102,12 @@ namespace WhaleBar {
             if(!Enabled)return false;
             try{
                 var flags=Classify(Text(content));
-                if(assignment)flags&=~(Signal.Correct|Signal.Follow);
+                if(assignment)flags&=~(Signal.Correct|Signal.Follow|Signal.Context|Signal.Incomplete|Signal.Instruction);
                 if(flags==Signal.None)return false;
-                if(replace.HasValue && history.TryGetValue(key,out var list))list.Remove(replace.Value);
+                if(replace.HasValue && history.TryGetValue(key,out var list)) {
+                    list.Remove(replace.Value);
+                    if(categories.TryGetValue(key,out var values))values.Remove(replace.Value);
+                }
                 Add(key,at,flags);
                 return true;
             }catch(RegexMatchTimeoutException){return false;}
@@ -96,7 +117,7 @@ namespace WhaleBar {
             foreach(var pair in history) {
                 var times=pair.Value.Where(x=>x.Key<=now && x.Key>now.AddMinutes(-30) && (x.Value&Signal.Correct)!=0)
                     .Select(x=>x.Key).ToArray();
-                if(times.Length>=2)yield return new KeyValuePair<string,DateTime[]>(pair.Key,times);
+                if(times.Length>=1)yield return new KeyValuePair<string,DateTime[]>(pair.Key,times);
             }
         }
         public Dictionary<string,Signal> Snapshot(DateTime now) {
@@ -104,7 +125,9 @@ namespace WhaleBar {
             foreach(var pair in history.ToArray()) {
                 var list=pair.Value;
                 while(list.Count>0 && list.First().Key<=now.AddHours(-6))list.Remove(list.First().Key);
-                if(list.Count==0){history.Remove(pair.Key);continue;}
+                if(list.Count==0){history.Remove(pair.Key);categories.Remove(pair.Key);continue;}
+                var kinds=categories[pair.Key];
+                while(kinds.Count>0 && kinds.Keys[0]<=now.AddHours(-6))kinds.RemoveAt(0);
                 var latest=list.Last();
                 var flags=latest.Value;
                 foreach(var earlier in list.Take(list.Count-1)) {
@@ -128,7 +151,7 @@ namespace WhaleBar {
             bool loop=!stop && Any(Signal.Long) && Any(Signal.Verify);
             bool hard=Any(Signal.Complex|Signal.Correct) || parallel || loop;
             bool rush=Any(Signal.Urgent) && !Any(Signal.NoFast|Signal.Budget|Signal.Background) && !stop;
-            bool claude=r.Source=="Claude",codex=r.Source=="Codex";
+            bool claude=r.Source=="Claude";
             var result=new ModeAdvice {
                 Profile=stop?"需要确认":Any(Signal.Correct)?"返工排查":parallel?"可拆分任务":loop?"长程验证":
                     hard?"复杂任务":simple?"轻量任务":Any(Signal.Urgent)?"交互优先":"常规对话",
@@ -148,14 +171,14 @@ namespace WhaleBar {
                 result.Effort=past.Next.Substring(3);
                 result.Reason=past.History;
             }
-            if(codex && rush && past.FastSlower) {
+            if(rush && past.FastSlower) {
                 result.Speed="标准";result.SpeedWhy="同条件样本中 Fast 首字未更快";
             }
-            if(claude && rush) {
+            if(claude && rush && !past.FastSlower) {
                 result.Speed="先确认";
                 result.SpeedWhy="Claude 订阅加速使用额外积分";
             }
-            if(!codex && !claude && r.Provider!="openai" && r.Provider!="anthropic"){
+            if(r.Source!="Codex" && !claude && r.Provider!="openai" && r.Provider!="anthropic"){
                 result.Speed="待核实";result.SpeedWhy="未确认该平台支持相同加速档";
             }
             if(f==Signal.None) {

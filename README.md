@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">完整使用指南</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">历史版本</a>　·　<a href="docs/protocol.md">API 接入</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">反馈问题</a></p>
 
+**2.0 · 这条对话怎么了？** 点会话右侧的 ⓘ，看当前模型的依据、相似任务的推理量和最近的验证结果。点「反馈」可以纠正误报，再点一次撤销。自动发现新增千问 Code 和已有的 OpenTelemetry 文件。共享进程单列，平台隐藏的后端仍无法核实。
+
 ## 先玩一下
 
 [打开模拟桌面](https://kacarl19.github.io/WhaleBar/)，拖动浮窗顶部试试贴边。点标题看会话详情，[点平台图标或 ⓘ 打开侧栏](https://kacarl19.github.io/WhaleBar/#info)，查看点击时的用量。按 Esc 收起，鼠标经过不弹窗。演示使用模拟数据，浏览器不会访问你的本机记录。

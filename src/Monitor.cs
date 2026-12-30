@@ -30,6 +30,7 @@ namespace WhaleBar {
                     case Kind.Codex:return Guid.TryParseExact(id,"D",out _) && stem.EndsWith("-"+id,StringComparison.OrdinalIgnoreCase)?"Codex\n"+id:null;
                     case Kind.Claude:return stem==id || id.Contains("/") && stem=="agent-"+id.Split('/').Last()?"Claude\n"+id:null;
                     case Kind.Agy:return "Antigravity\n"+id;
+                    case Kind.Qwen:return "Qwen Code\n"+id;
                     case Kind.Gemini:return "Gemini CLI\n"+id;
                     default:return null;
                 }
@@ -39,7 +40,7 @@ namespace WhaleBar {
         public int Owner;
         DateTime checkedAt;
         public void CheckHolder(DateTime now) {
-            if(Kind==Kind.Inbox || Decoder==null || Last<now.AddHours(-6) ||
+            if(Kind==Kind.Inbox || Kind==Kind.Trace || Decoder==null || Last<now.AddHours(-6) ||
                (now-checkedAt).TotalSeconds<(Owner>0?10:30))return;
             Owner=0;checkedAt=now;
             if(!File.Exists(PathName))return;
@@ -109,14 +110,15 @@ namespace WhaleBar {
                     budget-=n;
                 }
                 Last=f.LastWriteTimeUtc;
-                if(Kind!=Kind.Inbox) {Owner=ProcessReader.Writer(fs);checkedAt=now;}
+                if(Kind!=Kind.Inbox && Kind!=Kind.Trace) {Owner=ProcessReader.Writer(fs);checkedAt=now;}
             }
         }
         static bool Relevant(byte[] buf,int pos,int len,bool analyze) {
             string h=Encoding.UTF8.GetString(buf,pos,Math.Min(145,len));
-            if(analyze && (h.Contains("\"user_message\"") || h.Contains("\"response_item\"") && h.Contains("\"user\"") || h.Contains("\"item_completed\"") &&
-                Encoding.UTF8.GetString(buf,pos,Math.Min(900,len)).Contains("\"UserMessage\"")))return true;
-            return h.Contains("\"token_usage_record\"") || h.Contains("\"turn_context\"") ||
+            if(analyze && (h.Contains("\"exec_command_end\"") || h.Contains("\"user_message\"") || h.Contains("\"response_item\"") && h.Contains("\"user\"") || h.Contains("\"item_completed\"") &&
+                (Encoding.UTF8.GetString(buf,pos,Math.Min(900,len)).Contains("\"UserMessage\"") ||
+                 Encoding.UTF8.GetString(buf,pos,Math.Min(900,len)).Contains("\"CommandExecution\""))))return true;
+            return h.Contains("\"model/rerouted\"") || h.Contains("\"token_usage_record\"") || h.Contains("\"turn_context\"") ||
                    h.Contains("\"session_meta\"") || h.Contains("\"token_count\"") || h.Contains("\"thread_settings_applied\"") ||
                    h.Contains("\"model_reroute\"") || h.Contains("\"task_started\"") || h.Contains("\"task_complete\"");
         }
@@ -199,6 +201,7 @@ namespace WhaleBar {
         public Dictionary<string,ModelChange> Changes=new Dictionary<string,ModelChange>();
         public Dictionary<string,Notice> Alerts=new Dictionary<string,Notice>();
         public Guide Guide=new Guide();
+        public Dictionary<string,Checkup> Checks=new Dictionary<string,Checkup>();
         public Dictionary<string,Signal> Intents=new Dictionary<string,Signal>();
         public Signal Signals(Receipt r)=>r!=null && Intents.TryGetValue(r.Conversation,out var s)?s:Signal.None;
         public string Title(string key) {
@@ -228,7 +231,7 @@ namespace WhaleBar {
         public static bool Matches(string source,Client client) {
             string n=client.Name.ToLowerInvariant();
             return source=="Codex" && (n=="codex" || n=="codex-cli") || source=="Claude" && (n=="claude" || n=="claude-code") ||
-                source=="Antigravity" && (n=="agy" || n=="antigravity") || source=="Gemini CLI" && n=="gemini" ||
+                source=="Qwen Code" && n=="qwen" || source=="Antigravity" && (n=="agy" || n=="antigravity") || source=="Gemini CLI" && n=="gemini" ||
                 (source=="omp" || source=="Pi" || source=="OpenClaw") && n==source.ToLowerInvariant();
         }
     }
@@ -252,6 +255,7 @@ namespace WhaleBar {
         volatile bool rescan;
         int errors;
         public string Extra="";
+        public HealthVote[] Reviews=Array.Empty<HealthVote>();
         public bool Native=true,TrackTools=true;
         public bool Analyze { get=>book.Intent.Enabled; set=>book.Intent.Enabled=value; }
         static bool Accepted(string path,Kind k) {
@@ -259,6 +263,8 @@ namespace WhaleBar {
             if(k==Kind.Cline)return n.EndsWith(".messages.json",StringComparison.OrdinalIgnoreCase);
             if(Decode.WholeFile(k))return n.Equals("ui_messages.json",StringComparison.OrdinalIgnoreCase);
             if(!n.EndsWith(".jsonl",StringComparison.OrdinalIgnoreCase))return false;
+            if(k==Kind.Trace)return n.StartsWith("traces",StringComparison.OrdinalIgnoreCase);
+            if(k==Kind.Qwen)return string.Equals(Path.GetFileName(Path.GetDirectoryName(path)),"chats",StringComparison.OrdinalIgnoreCase);
             if(k==Kind.Agy) return path.EndsWith(@"\.system_generated\logs\transcript.jsonl",StringComparison.OrdinalIgnoreCase);
             if(k==Kind.Gemini)return path.IndexOf(@"\chats\",StringComparison.OrdinalIgnoreCase)>=0;
             if(k==Kind.Codex)return n.StartsWith("rollout-");
@@ -279,7 +285,7 @@ namespace WhaleBar {
         void Find(string root,Kind k,DateTime cut) {
             if(!Directory.Exists(root))return;
             if(k!=Kind.Inbox)detected.Add(k==Kind.ClineLegacy?"Cline":k==Kind.Gemini?"Gemini CLI":
-                k==Kind.Roo?"Roo Code":k==Kind.Agy?"Antigravity":k==Kind.Omp?"omp":k.ToString());
+                k==Kind.Qwen?"Qwen Code":k==Kind.Trace?"OpenTelemetry":k==Kind.Roo?"Roo Code":k==Kind.Agy?"Antigravity":k==Kind.Omp?"omp":k.ToString());
             try {Watch(root,k);}catch(Exception){errors++;}
             var dirs=new Stack<string>();
             dirs.Push(root);
@@ -318,6 +324,9 @@ namespace WhaleBar {
             Find(Path.Combine(codex,"sessions"),Kind.Codex,cut);
             guardRoot=Root("MODEL_DEGRADATION_GUARD_STATE_DIR",Path.Combine(codex,"model-degradation-guard"));
             Find(Path.Combine(claude,"projects"),Kind.Claude,cut);
+            string qwen=Root("QWEN_RUNTIME_DIR",Root("QWEN_HOME",Path.Combine(home,".qwen")));
+            Find(Path.Combine(qwen,"projects"),Kind.Qwen,cut);
+            Find(Path.Combine(home,".otel"),Kind.Trace,cut);
             Find(Path.Combine(home,".gemini","tmp"),Kind.Gemini,cut);
             foreach(var s in new[]{"antigravity","antigravity-cli"}) Find(Path.Combine(home,".gemini",s,"brain"),Kind.Agy,cut);
             var pi=Root("PI_CODING_AGENT_DIR",Path.Combine(home,@".pi\agent"));
@@ -376,8 +385,9 @@ namespace WhaleBar {
             if(!result.Busy) {
                 if(Native)foreach(var n in guard.Read(guardRoot,rows,now))result.Alerts[n.Key]=n;
                 result.Intents=book.Intent.Snapshot(result.At);
-                result.Guide=new Guide(rows,book.Completed,result.At,book.Rerouted,book.FirstTokenMs);
-                result.Guide.Detect(book.Intent,result.At,result.Alerts);
+                result.Guide=new Guide(rows,book.Completed,result.At,book.Rerouted,book.FirstTokenMs,book.Intent,book);
+                result.Guide.Inspect(result,book,Reviews);
+                result.Guide.Detect(book.Intent,result.At,result.Alerts,result.Checks);
             }
             result.Totals=book.Totals(rows,result.At);
             if(Native)foreach(var file in files.Values) {
@@ -387,7 +397,7 @@ namespace WhaleBar {
                 result.TranscriptBytes[key]=prior+file.Length;
             }
             foreach(var f in files.Values) if(f.Owner>0 && f.Decoder!=null) {
-                string source=f.Kind==Kind.Agy?"Antigravity":f.Kind==Kind.Gemini?"Gemini CLI":f.Kind==Kind.Omp?"omp":f.Kind.ToString();
+                string source=f.Kind==Kind.Qwen?"Qwen Code":f.Kind==Kind.Agy?"Antigravity":f.Kind==Kind.Gemini?"Gemini CLI":f.Kind==Kind.Omp?"omp":f.Kind.ToString();
                 string key=source+"\n"+f.Decoder.Session;
                 result.Holders[key]=result.Holders.TryGetValue(key,out int prev) && prev!=f.Owner?0:f.Owner;
             }

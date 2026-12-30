@@ -277,6 +277,22 @@ try {
         Save-WhaleFrame receiptInfoFixture
         $attached=Get-WhaleRect
         if($attached.R-$attached.L -le $start.R-$start.L){throw 'Missing receipt side panel'}
+        $wide=$attached.R-$attached.L
+        $panelWidth=$start.R-$start.L
+        $sheetWidth=($wide-$panelWidth)*356.0/$panelWidth
+        $sheetStart=if($attached.L -lt $start.L){0}else{356}
+        $step=[Math]::Floor(($sheetWidth-49)/3)
+        Send-WhaleClick (($sheetStart+7+2.5*$step)/(356+$sheetWidth)) (20/390.0)
+        Save-WhaleFrame feedbackFixture
+        $feedbackX=($sheetStart+$sheetWidth/2)/(356+$sheetWidth)
+        Send-WhaleClick $feedbackX (130/390.0)
+        $preferences=Join-Path $root 'preferences.json'
+        $vote=(Get-Content -LiteralPath $preferences -Raw -Encoding UTF8|ConvertFrom-Json).Reviews
+        if($vote.Count -ne 1 -or $vote[0].Choice -ne 2 -or $vote[0].Id.Length -ne 44){throw 'Feedback not saved'}
+        Send-WhaleClick $feedbackX (130/390.0)
+        if((Get-Content -LiteralPath $preferences -Raw -Encoding UTF8|ConvertFrom-Json).Reviews.Count -ne 0){throw 'Feedback undo failed'}
+        Send-WhaleClick (($sheetStart+7+1.5*$step)/(356+$sheetWidth)) (20/390.0)
+        Start-Sleep -Milliseconds 220
         Send-WhaleKey 34
         Save-WhaleFrame scrolledInfoFixture
         Send-WhaleKey 27

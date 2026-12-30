@@ -95,8 +95,8 @@ namespace WhaleBar {
             var past=AdviceFor(r);
             var task=TaskFor(r);
             if(task==Signal.None){TaskPicker(g,r,past);return;}
-            bool manual=data.Signals(r)==Signal.None;
-            var a=ModeAdvice.Get(r,task,past);
+            bool manual=data.Signals(r)==Signal.None && tasks.For(r)!=Signal.None;
+            var a=ModeFor(r,task,past);
             ThreadTitle(g,r,L.T("切换会话"));
             void Row(int i,string name,string advice,string why,string extra) {
                 int y=149+i*48;
@@ -120,7 +120,7 @@ namespace WhaleBar {
             string basis=L.T(a.Profile)+"  ·  "+(manual?L.T("重选本轮任务"):child?L.T("子任务说明"):L.T("本地分析"));
             Label(g,basis,16,Footer+5,227,32,11.5f,manual?Aqua:Sub);
             Link(13,Footer+2,226,37,manual?L.T("任务选择仅用于本轮建议，不保存、不切换模型。"):
-                L.T("本地分析  ·  仅建议，不自动切换")+"\n"+(child?L.T("仅根据这条子任务的初始说明，不继承主会话。"):L.T("基于最近 3 条可用的用户消息，忽略工具返回。点击进入设置。")),
+                L.T("本地分析  ·  仅建议，不自动切换")+"\n"+(data.Signals(r)==Signal.None?L.T("先复查失败或纠错的步骤"):child?L.T("仅根据这条子任务的初始说明，不继承主会话。"):L.T("基于最近 3 条可用的用户消息，忽略工具返回。点击进入设置。")),
                 ()=>{if(manual)SetTask(r,Signal.None);else Go(5);});
             Label(g,L.T("查看用量  ›"),242,Footer+5,96,32,12,Aqua,false,2);
             Link(240,Footer+2,103,37,L.T("查看思考档历史对比"),()=>Go(1));
@@ -163,7 +163,7 @@ namespace WhaleBar {
             Link(49,y,W-58,53,receipt+L.T("\n点击查看这条会话的用量和建议"),()=>BrowseThread(group.Key,0));
             Link(255,y+25,86,25,EffortTip(r)+L.T("\n点此查看本会话思考对比"),()=>BrowseThread(group.Key,1));
             Link(50,y+25,204,25,receipt+L.T("\n点击查看本会话的模式建议"),()=>BrowseThread(group.Key,2));
-            InfoButton(g,201,y+14,receipt,"chat:"+group.Key);
+            InfoButton(g,201,y+14,receipt,"chat:"+group.Key,r);
             Link(215,y+1,125,24,TotalHint(group.Key)+L.T("\n点击查看这条会话的用量和建议"),()=>BrowseThread(group.Key,0));
         }
         void ThreadOverview(Graphics g) {
@@ -190,7 +190,7 @@ namespace WhaleBar {
             var u=CurrentUsage;
             Row(266,u?.Reading!=null?L.T("会话实测"):u?.Tools.Length>0?L.T("工具实测"):u?.Threads>1?L.T("共享进程"):L.T("电脑占用"),UsageNumbers(u,"overview"),UsageTip(selected),()=>Go(4));
             var task=TaskFor(r);
-            var a=ModeAdvice.Get(r,task,AdviceFor(r));
+            var a=ModeFor(r,task,AdviceFor(r));
             Row(301,L.T("下次建议"),!prefs.Analyze?L.T("本地分析已关"):task==Signal.None?L.T("选择本轮任务"):
                 L.T("思考 ")+LevelName(a.Effort)+"  ·  Fast "+L.T(a.Speed),task==Signal.None?MissingTask(r):L.T(a.Reason),()=>Go(2));
             PageControls(g);
@@ -236,14 +236,14 @@ namespace WhaleBar {
                 Label(g,labels[i],16,y,i>=3?250:276,25,12.5f,Ocean.Text);
                 float t=(float)Smooth("switch"+i,state[i]?1:0,null,.18);
                 Box(g,303,y+3,34,19,10,Blend(Line,Aqua,t));Dot(g,Blend(Sub,Ink,t),312.5f+15*t,y+12.5f,7);
-                string tip=i==4?L.T("只在本机提取任务特征，不保存消息正文。关闭后清除分析结果。"):i==3?sources:labels[i];
+                string tip=i==4?L.T("只在本机提取任务特征，不保存消息正文。关闭后清除分析结果。")+"\n"+L.T("反馈保存在本机，最多 128 条，保留 30 天。"):i==3?sources:labels[i];
                 Link(12,y,W-24,24,tip,()=>{
                     switch(index) {
                         case 0:TopMost=prefs.Pin=!prefs.Pin;break;
                         case 1:prefs.Snap=!prefs.Snap;if(!prefs.Snap)SetSide(0);break;
                         case 2:prefs.Motion=!prefs.Motion;MotionChanged();break;
                         case 3:prefs.Native=!prefs.Native;ClearFocus();Tick();break;
-                        case 4:prefs.Analyze=!prefs.Analyze;data.Intents.Clear();tasks.Clear();Tick();break;
+                        case 4:prefs.Analyze=!prefs.Analyze;data.Intents.Clear();data.Checks.Clear();tasks.Clear();Tick();break;
                     }
                     Save();Invalidate();
                 });

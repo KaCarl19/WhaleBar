@@ -57,6 +57,12 @@ namespace WhaleBar {
                     if(At(x,24)?.InfoKey!="close" || !OverInfo(MainPoint(Spot(x,24))))return false;
                     RefreshView();PaintSample();
                     if(infoLines[0]!=title || selected!="" || threadDetails)return false;
+                    int step=(InfoWidthNow-49)/3;
+                    if(card==null || !card.CanVote)return false;
+                    Click(InfoX+8+step*3/2,19);PaintSample();
+                    if(sheet!=1 || !infoLines.Any(t=>t.Contains("gpt-6.3-astra")))return false;
+                    Click(InfoX+8+step*5/2,19);PaintSample(edge<0?"votes":null);
+                    if(sheet!=2 || infoLimit!=0 || At(InfoX+50,InfoTop+12)?.Click==null)return false;
                     Click(x,24);
                 } finally {sample.Titles[conversation]=title;}
                 if(InfoOpen || Bounds!=panel)return false;
@@ -851,6 +857,106 @@ namespace WhaleBar {
             Check(!SessionUsage.Collect(s).ContainsKey(api),"standalone sample disappears after expiry");
             using(var m=new Monitor(root){Native=false})Check(m.Poll().Live.Count==0,"discovery disabled");
         }
+        static Snapshot Inspect(Book book,params HealthVote[] votes) {
+            var data=new Snapshot{Rows=book.Records(),At=Now,Intents=book.Intent.Snapshot(Now)};
+            data.Guide=new Guide(data.Rows,book.Completed,Now,book.Rerouted,book.FirstTokenMs,book.Intent,book);
+            data.Guide.Inspect(data,book,votes);
+            data.Guide.Detect(book.Intent,Now,data.Alerts,data.Checks);
+            return data;
+        }
+        static void Diagnostics() {
+            var stamp=Now.AddSeconds(-5).ToString("o");
+            var book=new Book();var d=new Decode(book,Kind.Inbox,"api");
+            void Evidence(string session,string model="real")=>d.Line(Json.Serialize(new{v=1,at=stamp,method="model/evidence",
+                provider="openrouter",id="rid",session,upstream_provider="server",model,upstream_id="proof"}),Now);
+            void Result(string session,string call_id,bool ok,int age=4,string kind="test")=>d.Line(Json.Serialize(new{
+                v=1,method="session/outcome",at=Now.AddSeconds(-age).ToString("o"),kind,provider="openrouter",session,id="rid",call_id,ok}),Now);
+            Evidence("other");Result("other","1",false);
+            d.Line(Json.Serialize(new{v=1,provider="openrouter",id="rid",session="s",at=stamp,effort="high",
+                requested_model="alias",response_model="real",configured_model="auto",input=50,output=20,reasoning=12,
+                first_token_ms=170,generation_ms=2000,ultracode=false,persistent=true,turn_index=11}),Now);
+            var r=book.Records().Single();
+            Checkup Current()=>Inspect(book).Checks[r.Conversation];
+            Check(Current().Upstream=="" && Current().Results==0 && Current().RouteStatus(r)=="请求与响应不同","identity isolation and aliases");
+            Check(r.Ultracode==false && r.Persistent==true && r.TurnIndex==11 && Current().Throughput==10 &&
+                Current().FirstMs==170,"explicit workflow and rate");
+            Evidence("s");Result("s","a",false);Result("s","a",false);
+            Check(Current().UpstreamId=="proof" && !Current().Conflict && Current().Results==1 && !Current().Concern,"upstream and one failed check");
+            Result("s","b",false,3);
+            Check(Current().Repeated && Current().Concern && Current().ValidationFails==2 && Current().State(null)=="质量需复查","two repeated errors");
+            Result("s","c",true,2);
+            Check(!Current().Concern && Current().ValidationFails==0,"later pass clears the same failed check category");
+            Result("s","d",false,1,"context");
+            Check(Current().Concern && Current().Reported==Signal.Context,"explicit context check");
+            Evidence("s","mismatch");
+            Check(Current().Conflict && Current().BlockInference && !Current().Concern && book.Records().Single().Total==70 &&
+                !Inspect(book).Guide.For(r,new System.Collections.Generic.Dictionary<string,bool>()).Eligible,"conflict quarantined without extra tokens");
+            book.Trim(Now.AddHours(7));Check(book.Outcomes.Count+book.Evidence.Count==0,"expire evidence");
+            var codex=new Book();var decoder=new Decode(codex,Kind.Codex,"sid.jsonl");
+            decoder.Line(Line("event_msg",new{type="task_started",turn_id="t"}),Now);
+            void Cmd(string id,string command,string turn_id="t")=>decoder.Line(Line("event_msg",new{type="item_completed",turn_id,
+                item=new{type="CommandExecution",id,command,exit_code=1,status="failed"}}),Now);
+            Cmd("1","rg nope");Cmd("2","dotnet test","other");Cmd("3","npm run build");Cmd("3","npm run build");
+            decoder.Line(Line("event_msg",new{type="exec_command_end",turn_id="t",call_id="4",command=new[]{"pwsh","-Command","python -m pytest"},exit_code=1}),Now);
+            Check(codex.Outcomes.Count==2 && codex.Outcomes.Values.All(x=>x.Error && x.Run=="Codex\nsid\nturn/t"),"structured build results only");
+            void Route(string threadId)=>decoder.Line(Json.Serialize(new{timestamp=stamp,method="model/rerouted",
+                @params=new{threadId,turnId="t",fromModel="a",toModel="b"}}),Now);
+            Route("other");Check(codex.TurnRoutes.Count==0,"reject route for another thread");
+            Route("sid");Check(codex.TurnRoutes.Single().Value.After=="b","timestamped native app-server route");
+            codex.Intent.Enabled=false;Cmd("5","cargo test");Check(codex.Outcomes.Count==2,"no tool collection while disabled");
+            var claude=new Book();var cd=new Decode(claude,Kind.Claude,"abc.jsonl");
+            cd.Line(Json.Serialize(new{timestamp=stamp,type="assistant",sessionId="abc",message=new{id="ans",model="claude",
+                usage=new{input_tokens=1,output_tokens=2},content=new[]{new{type="tool_use",name="Bash",id="cc",input=new{command="dotnet test"}}}}}),Now);
+            void Reply(string sessionId)=>cd.Line(Json.Serialize(new{timestamp=stamp,type="user",sessionId,message=new{role="user",
+                content=new[]{new{type="tool_result",tool_use_id="cc",is_error=true,content="you forgot"}}}}),Now);
+            Reply("wrong");Check(claude.Outcomes.Count==0,"unmatched result ignored");Reply("abc");
+            Check(claude.Outcomes.Values.Single().Family=="test" && Inspect(claude).Checks.Values.Single().Results==1 &&
+                claude.Intent.Snapshot(Now).Count==0,"tool output never enters user analysis");
+            var disagree=new Book();var twin=r.Copy();twin.Returned="other";
+            disagree.Add(r);disagree.Add(twin);
+            Check(Inspect(disagree).Checks.Values.Single().Conflict && disagree.Records().Single().Total==r.Total,"same ID disagreement stays visible");
+            var host=new Client{Id=42,Started=Now.AddMinutes(-1),Bytes=120};var b=new Book();
+            var inbox=new Decode(b,Kind.Inbox,"x");
+            void Dedicated(string session)=>inbox.Line(Json.Serialize(new{v=1,at=stamp,pid=42,provider="local",session,
+                method="session/resources",scope="worker_process",resident_bytes=64,elapsed_us=900000,cpu_us=500000}),Now);
+            Dedicated("one");var s=new Snapshot{Readings=b.Readings,At=Now,Clients=new[]{host}};
+            Check(SessionUsage.Collect(s).Single().Value.Reading.Dedicated,"dedicated live owner");
+            Dedicated("two");var shared=SessionUsage.Collect(s);
+            Check(shared.Values.All(x=>x.GroupOnly && x.Reading==null && x.SortCpu==null) &&
+                shared.Values.SelectMany(x=>x.Shared).Distinct().Single().Bytes==120,"shared PID never a dedicated measurement");
+            host.Started=Now;Check(SessionUsage.Collect(s).Count==0,"reject worker PID reuse");
+        }
+        static void CalibrationChecks() {
+            var b=new Book();
+            var rows=Enumerable.Range(0,8).Select(i=>new Receipt{At=Now.AddMinutes(-2*i-2),Source="Codex",Provider="openai",
+                Session="fixture",Turn="t"+i,Id="r"+i,Mode="high",Returned="gpt",Input=400,Tier="standard",
+                Output=3000,Thinking=i<2?440:2000,GenerationMs=i==0?18000:5000,FirstMs=i==0?6000:400}).ToArray();
+            string key=rows[0].Conversation;
+            foreach(var r in rows){b.Add(r);b.Completed[r.RunKey]=r.At.AddSeconds(-2);}
+            b.Intent.Message(key,Now.AddMinutes(-3),"you forgot");b.Intent.Message(key,Now.AddMinutes(-1),"you missed a step");
+            var a=Inspect(b);var c=a.Checks[key];
+            Check(a.Alerts[key].Label=="疑似降智" && c.Lower && c.Slower && c.Baseline==7 && c.Corrections==2 &&
+                c.Median==2000 && c.MedianMs==400 && c.MedianRate==600 && c.Reported==Signal.Incomplete,"independent same-chat baseline and feedback");
+            var saved=Calibration.Toggle(null,c,2,Now);
+            Check(!Inspect(b,saved.ToArray()).Alerts.ContainsKey(key) && Calibration.Toggle(saved,c,2,Now).Count==0,"false alarm applies only to own incident and can be undone");
+            Check(!Json.Serialize(saved).Contains("fixture") && Prefs.Parse(Json.Serialize(new Prefs{Reviews=saved})).Reviews.Count==1,"opaque local vote survives reload");
+            var training=Enumerable.Range(1,3).Select(i=>new HealthVote{Id=Convert.ToBase64String(Enumerable.Repeat((byte)i,32).ToArray()),
+                Choice=2,Group=c.Group,When=Now.AddMinutes(-40-i).Ticks}).ToArray();
+            var held=Inspect(b,training);
+            Check(held.Alerts.Count==0 && held.Checks[key].Threshold==.15 && held.Checks[key].Reviews==3,"other earlier negative votes lower sensitivity on held-out incident");
+            foreach(var v in training)v.Choice=3;
+            Check(Inspect(b,training).Checks[key].Threshold==.30,"prior confirmed drops raise sensitivity");
+            foreach(var v in training)v.When=Now.Ticks;
+            Check(Inspect(b,training).Checks[key].Reviews==0,"no future vote leakage");
+            Check(Calibration.Clean(training,Now.AddDays(31)).Count==0,"feedback expires");
+            rows[1].Persistent=true;
+            Check(Inspect(b).Alerts.Count==0 && Inspect(b).Checks[key].Baseline==6,"workflow cohorts isolated");
+            rows[1].Persistent=null;
+            b.Route("fixture","t0","alias","gpt",Now.AddMinutes(-3));
+            Check(Inspect(b).Checks[key].Route.After=="gpt" && Inspect(b).Alerts.Count==0,"specific route excludes downgrade inference");
+            b.Intent.Enabled=false;
+            Check(!Inspect(b).Checks[key].Analysis && Inspect(b).Checks[key].Id==null,"opt out retains route, no quality evaluation");
+        }
         static void Harnesses(string root) {
             using(var disabled=new Monitor(root){Native=false}) {
                 var s=disabled.Poll();
@@ -859,7 +965,18 @@ namespace WhaleBar {
             using(var monitor=new Monitor(root)) {
                 var s=monitor.Poll();
                 Check(s.Errors==0 && s.Invalid==0 && !s.Partial && s.Conflicts==0,"auto paths and schema");
-                Check(s.Detected.Length==7,"deduplicate detected directories");
+                Check(s.Detected.Length==9,"deduplicate detected directories");
+                var qwen=s.Rows.Single(r=>r.Source=="Qwen Code");
+                Check(qwen.Thinking==4 && qwen.Total==50 && qwen.Configured=="selected" && qwen.Reported=="recorded" &&
+                    qwen.Evidence=="日志" && s.Title(qwen.Conversation)=="合并检查" && (s.Signals(qwen)&Signal.Verify)!=0,"Qwen native identity, title, parts and total");
+                var span=s.Rows.Single(r=>r.Source=="OTel · openai");
+                Check(span.Total==240 && span.Thinking==12 && span.Returned=="active" && span.Requested=="alias","completed OTLP span");
+                foreach(bool reverse in new[]{false,true}) {
+                    var native=span.Copy();native.Source=native.Provider;native.Returned="";
+                    var ledger=new Book();ledger.Add(reverse?span:native);ledger.Add(reverse?native:span);
+                    var row=ledger.Records().Single();
+                    Check(row.Source=="openai" && row.Returned=="active" && row.Total==240,"OTLP native join "+reverse);
+                }
                 var pi=s.Rows.Single(r=>r.Source=="Pi");
                 Check(pi.Input==20 && pi.Output==8 && pi.Thinking==3 && pi.Total==28,"Pi fork dedup and cache");
                 Check(pi.Returned=="deepseek" && pi.Requested=="alias" && pi.Mode=="high" && pi.Charge==1.50m,"Pi upstream details");
@@ -943,6 +1060,7 @@ namespace WhaleBar {
             var sample=new Snapshot{At=Now,Rows=new[]{r}};
             sample.Totals[r.Conversation]=new SessionTotal{Value=645320,Reported=true};
             sample.Guide=new Guide(sample.Rows,new System.Collections.Generic.Dictionary<string,DateTime>{{r.RunKey,Now.AddMinutes(-1)}},Now);
+            sample.Guide.Inspect(sample,new Book(),Array.Empty<HealthVote>());
             sample.Titles[r.Conversation]="设置 · Sample";
             var estimate=r.Estimate;
             var b=new Book();
@@ -1006,7 +1124,7 @@ namespace WhaleBar {
         [STAThread] public static void Main(string[] args) {
             Alerts(args.FirstOrDefault());
             if(args.Length==1){Harnesses(args[0]);Registrations(args[0]);}
-            Codex();TitlesAndChanges();Suggestions();Providers();Api();Limits();Disk();Desktop();MeterUI();Appearance();ToolAttribution();Updates();LanguageSupport();
+            Diagnostics();CalibrationChecks();Codex();TitlesAndChanges();Suggestions();Providers();Api();Limits();Disk();Desktop();MeterUI();Appearance();ToolAttribution();Updates();LanguageSupport();
             Console.WriteLine("PASS "+count+" assertions");
         }
     }

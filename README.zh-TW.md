@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">使用指南（簡中）</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">歷史版本</a>　·　<a href="docs/protocol.md">串接 API</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">回報問題</a></p>
 
+**2.0 · 這段對話怎麼了？** 按對話右側的 ⓘ，查看模型的判斷依據、相似任務的推理量和近期驗證結果。在「回饋」標記誤報，再按一次即可復原。新增自動偵測 Qwen Code 與現有 OpenTelemetry 檔案。共用程序另列，平台未公開的後端仍無法核實。
+
 ## 先試試看
 
 [打開模擬桌面](https://kacarl19.github.io/WhaleBar/)，拖曳浮窗頂端試試自動靠邊，點選標題查看對話詳情，或[點選平台圖示或 ⓘ 打開側欄](https://kacarl19.github.io/WhaleBar/#info)，查看點選當下的用量。按 Esc 收起，滑鼠移過時不會跳出提示。網頁示範採用簡體中文與模擬資料，不會讀取電腦上的紀錄。

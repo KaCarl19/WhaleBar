@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">使い方ガイド（中国語）</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">リリース一覧</a>　·　<a href="docs/protocol.md">API 連携</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">問題を報告</a></p>
 
+**2.0 · この会話で何が変わった？** ⓘ からモデルの根拠、似た作業での推論量、直近の検証結果を確認できます。誤報は「評価」で訂正し、再クリックで取り消せます。Qwen Code と既存の OpenTelemetry ファイルも自動検出します。共有プロセスは別に表示し、非公開のバックエンドは特定しません。
+
 ## デモで試す
 
 [デモ用デスクトップを開く](https://kacarl19.github.io/WhaleBar/) · ウィジェットの上部をドラッグして画面の端に固定できます。会話のタイトルをクリックすると詳細が開き、[サービスのアイコンまたは ⓘ をクリック](https://kacarl19.github.io/WhaleBar/#info)すると、その時点の使用量がサイドパネルに表示されます。Esc で閉じます。マウスを合わせるだけでは開きません。デモは中国語で、サンプルデータを使用します。お使いの PC の記録にはアクセスしません。

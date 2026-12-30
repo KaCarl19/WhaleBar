@@ -38,7 +38,7 @@ namespace WhaleBar {
             Label(g,right+"  ›",232,114,107,30,11.5f,Aqua,false,2);
             var receipt=ReceiptHint(r);
             Link(10,114,W-20,30,receipt+L.T("\n点击切换会话"),()=>Go(0));
-            InfoButton(g,220,129,receipt,"chat:"+r.Conversation);
+            InfoButton(g,220,129,receipt,"chat:"+r.Conversation,r);
         }
         void ComparePage(Graphics g) {
             var r=levelsShown.OrderByDescending(c=>c.Sample.At).First().Sample;
@@ -48,7 +48,7 @@ namespace WhaleBar {
             pageLimit=(levelsShown.Length+CompareRows-1)/CompareRows;
             page=Math.Min(page,pageLimit-1);
             var past=AdviceFor(r);
-            var mode=ModeAdvice.Get(r,TaskFor(r),past);
+            var mode=ModeFor(r,TaskFor(r),past);
             string suggestion=mode.Effort;
             bool keep=suggestion.StartsWith("沿用 ") || suggestion=="较高" && r.Mode=="high" ||
                 suggestion=="较低" && r.Mode=="low" || suggestion=="中等" && r.Mode=="medium";

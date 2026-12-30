@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using Obj=System.Collections.Generic.Dictionary<string,object>;
 
 namespace WhaleBar {
-    enum Kind { Codex, Claude, Agy, Gemini, Inbox, Pi, Omp, OpenClaw, Cline, ClineLegacy, Roo }
+    enum Kind { Codex, Claude, Agy, Gemini, Inbox, Pi, Omp, OpenClaw, Cline, ClineLegacy, Roo, Qwen, Trace }
     static class Json {
         public static Obj Map(this Obj d,string k)=> d!=null && d.TryGetValue(k,out var v) ? v as Obj : null;
         public static string Str(this Obj d,string k) {
@@ -59,20 +59,22 @@ namespace WhaleBar {
                 if(string.IsNullOrWhiteSpace(line)) return;
                 if(kind==Kind.Codex) {
                     var head=line.Substring(0,Math.Min(150,line.Length));
-                    if(!head.Contains("\"token_usage_record\"") && !head.Contains("\"turn_context\"") &&
+                    if(!head.Contains("\"model/rerouted\"") && !head.Contains("\"token_usage_record\"") && !head.Contains("\"turn_context\"") &&
                        !head.Contains("\"session_meta\"") && !head.Contains("\"token_count\"") &&
                        !head.Contains("\"thread_settings_applied\"") && !head.Contains("\"model_reroute\"") &&
                        !head.Contains("\"task_started\"") && !head.Contains("\"task_complete\"") &&
-                       !(book.Intent.Enabled && (head.Contains("\"user_message\"") || head.Contains("\"response_item\"") && head.Contains("\"user\"") ||
-                           head.Contains("\"item_completed\"") && line.Contains("\"UserMessage\"")))) return;
+                       !(book.Intent.Enabled && (head.Contains("\"exec_command_end\"") || head.Contains("\"user_message\"") || head.Contains("\"response_item\"") && head.Contains("\"user\"") ||
+                           head.Contains("\"item_completed\"") && (line.Contains("\"UserMessage\"") || line.Contains("\"CommandExecution\""))))) return;
                 } else if(kind==Kind.Claude && line.Substring(0,Math.Min(150,line.Length)).Contains("\"api-request-blob\""))return;
                 else if(kind==Kind.Claude && (!line.Contains("\"usage\"") || !line.Contains("\"assistant\"")) &&
                           !line.Contains("\"isApiErrorMessage\"") && !line.Contains("\"refusal\"") && !line.Contains("\"fallback\"") &&
                           !line.Contains("\"customTitle\"") && !line.Contains("\"aiTitle\"") &&
-                          !(book.Intent.Enabled && line.Contains("\"user\"") && !line.Contains("\"tool_result\""))) return;
+                          !(book.Intent.Enabled && line.Contains("\"user\""))) return;
                 else if(kind==Kind.Agy && !line.Contains("PLANNER_RESPONSE")) return;
                 var d=json.DeserializeObject(line) as Obj;
                 if(d==null) throw new FormatException();
+                if(kind==Kind.Qwen){Qwen(d,now);return;}
+                if(kind==Kind.Trace || kind==Kind.Inbox && d.ContainsKey("resourceSpans")){Trace(d,now);return;}
                 if(kind==Kind.Pi || kind==Kind.Omp || kind==Kind.OpenClaw) {
                     Agent(d,now);return;
                 }
@@ -90,12 +92,20 @@ namespace WhaleBar {
                    !DateTimeOffset.TryParse(raw,CultureInfo.InvariantCulture,DateTimeStyles.None,out var stamp)) throw new FormatException();
                 var at=stamp.UtcDateTime;
                 if(at>now.AddMinutes(1)) throw new FormatException();
-                if(kind==Kind.Codex) { Codex(d,at,now); return; }
+                if(kind==Kind.Codex) {
+                    if(d.Str("method")=="model/rerouted") {
+                        var args=d.Map("params");
+                        if(at>=now.AddHours(-6) && at<=now && args.Str("threadId")==session && args.Str("turnId")!="")
+                            book.Route(session,args.Str("turnId"),args.Str("fromModel"),args.Str("toModel"),at);
+                    }else Codex(d,at,now);
+                    return;
+                }
                 bool old=at<now.AddHours(-6);
                 if(d.Str("type")=="user" && (kind==Kind.Claude || kind==Kind.Gemini)) {
                     if(old || !book.Intent.Enabled || at>now || Flag(d,"isMeta"))return;
                     var message=kind==Kind.Claude?d.Map("message"):d;
                     if(message==null || !message.TryGetValue("content",out var content))return;
+                    if(kind==Kind.Claude && ClaudeResults(d,content,at))return;
                     if(d.Str("agentId")!="" || Flag(d,"isSidechain")) {
                         // Only the root assignment in a verified child transcript. Never inherit a
                         // parent's chat, interpret tool output or treat an assignment as feedback.
@@ -123,6 +133,7 @@ namespace WhaleBar {
                         r.Returned=m.Str("model"); r.Requested=d.Str("requestedModel");
                         if(!old)ClaudeStatus(r,d,m);
                         if(Flag(d,"isApiErrorMessage") || m.Str("model")=="<synthetic>" || u==null)return;
+                        if(!old && at<=now && book.Intent.Enabled)ClaudeCalls(r,m);
                         r.Mode=d.Str("perTurnEffort").Or(d.Str("effort"));
                         r.Tier=u.Str("speed").Or(u.Str("service_tier"));
                         if(ClaudeAttempts(r,u))break;
@@ -155,6 +166,14 @@ namespace WhaleBar {
                         break;
                     case Kind.Inbox:
                         if(d.Num("v")!=1) throw new FormatException();
+                        if(d.Str("method")=="model/evidence") {
+                            if(!old && at<=now)ModelEvidence.Record(book,d,at);
+                            return;
+                        }
+                        if(d.Str("method")=="session/outcome") {
+                            if(!old && at<=now && book.Intent.Enabled)ApiResult(d,at);
+                            return;
+                        }
                         if(d.Str("method")=="session/resources") {
                             if(at>now.AddSeconds(-TaskReading.Lifetime) && at<=now)TaskReading.Record(book,d,at);
                             return;
@@ -182,6 +201,20 @@ namespace WhaleBar {
                         r.Tier=d.Str("tier"); r.Billing=d.Str("billing");
                         r.Pid=checked((int)(d.Num("pid")??0));
                         r.ThreadTotal=d.Num("session_total");
+                        if(r.Provider=="openrouter")r.Upstream=d.Str("upstream_provider");
+                        r.Reported=d.Str("reported_model");
+                        r.Configured=d.Str("configured_model");
+                        long Metric(string key) {
+                            if(!d.ContainsKey(key))return 0;
+                            long value=d.Num(key)??0;
+                            return value>0 && value<=86400000?value:throw new FormatException();
+                        }
+                        bool? Setting(string key) {
+                            if(!d.TryGetValue(key,out var flag))return null;
+                            return flag is bool value?value:throw new FormatException();
+                        }
+                        r.FirstMs=Metric("first_token_ms");r.GenerationMs=Metric("generation_ms");r.TurnIndex=Metric("turn_index");
+                        r.Ultracode=Setting("ultracode");r.Persistent=Setting("persistent");
                         r.Charge=r.Billing=="api"?d.Price("cost_usd"):r.Billing=="subscription"?d.Price("credits"):null;
                         if(old)break;
                         if(r.Valid && at<=now && book.Intent.Enabled && d.Str("task_signals")!="") {
@@ -234,6 +267,9 @@ namespace WhaleBar {
                     if(book.Intent.Enabled && at>=now.AddHours(-6) && at<=now) {
                         var item=p.Map("item");
                         string eventType=p.Str("type");
+                        if(eventType=="exec_command_end" || eventType=="item_completed" && item.Str("type")=="CommandExecution") {
+                            CodexCommand(p,at);return;
+                        }
                         object body=null;
                         if(eventType=="item_completed" && item.Str("type")=="UserMessage")item.TryGetValue("content",out body);
                         if(eventType=="user_message")p.TryGetValue("message",out body);
@@ -302,14 +338,14 @@ namespace WhaleBar {
                         legacyKey="";
                     }
                     Usage(p.Map("usage"),at,id,sid,p.Str("model").Or(sameTurn?requested:""),sameTurn?effort:"",p.Str("turn_id"),
-                        p.Map("thread_token_usage").Num("total_tokens"));
+                        p.Map("thread_token_usage").Num("total_tokens"),p.Str("response_model"),sameTurn?requested:"");
                     return;
             }
         }
-        void Usage(Obj u,DateTime at,string id,string sid,string req,string mode,string turn,long? cumulative) {
+        void Usage(Obj u,DateTime at,string id,string sid,string req,string mode,string turn,long? cumulative,string returned="",string configured="") {
             if(u==null) {book.Invalid++;return;}
             var r=new Receipt{At=at,Id=id,Provider=provider,Source="Codex",Session=sid,
-                Requested=req,Mode=mode,Turn=turn,ThreadTotal=cumulative,Tier=tier=="default"?"standard":tier,Billing=billing,Scope="Codex/"+account.Or(sid),
+                Requested=req,Returned=returned,Configured=configured,Mode=mode,Turn=turn,ThreadTotal=cumulative,Tier=tier=="default"?"standard":tier,Billing=billing,Scope="Codex/"+account.Or(sid),
                 Input=u.Num("input_tokens")??-1,Output=u.Num("output_tokens")??-1,
                 Cached=u.Num("cached_input_tokens"),Thinking=u.Num("reasoning_output_tokens"),
                 Write=u.Num("cache_write_input_tokens")??0};

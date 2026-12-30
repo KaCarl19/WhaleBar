@@ -28,6 +28,22 @@ def agents(home):
             usage=dict(input=10, output=8, cacheRead=6, cacheWrite=4, totalTokens=28,
                        cost=dict(total=1.50), reasoning=3), **extras))
 
+    qwen = dict(sessionId="q1", type="assistant", model="recorded", uuid="uuid", sessionModelId="selected",
+                timestamp=STAMP, usageMetadata=dict(promptTokenCount=40, candidatesTokenCount=6,
+                                                    thoughtsTokenCount=4, totalTokenCount=50))
+    write(".qwen/projects/work/chats/q1.jsonl", "".join(dump(row) + "\n" for row in [
+        dict(type="system", subtype="custom_title", systemPayload=dict(customTitle="合并检查"), sessionId="q1"),
+        dict(type="user", sessionId="q1", timestamp=STAMP, message=dict(role="user", parts=[dict(text="test")])),
+        qwen, qwen, dict(qwen, sessionId="wrong", uuid="wrong")]))
+    tags = {"operation.name": "chat", "provider.name": "openai", "conversation.id": "trace-session",
+            "response.id": "resp", "request.model": "alias", "response.model": "active",
+            "usage.input_tokens": 200, "usage.output_tokens": 40, "usage.reasoning.output_tokens": 12}
+    span = dict(kind=3, endTimeUnixNano=str(NOW*1_000_000),
+                attributes=[dict(key="gen_ai."+key, value={"intValue" if isinstance(value, int) else "stringValue": str(value)})
+                            for key, value in tags.items()])
+    write(".otel/traces-1.jsonl", dump(dict(resourceSpans=[dict(scopeSpans=[dict(spans=[
+        span, span, dict(span, kind=1), dict(span, status=dict(code=2)), dict(span, attributes=[])])])])) + "\n")
+
     receipt = event("p1", "openrouter", responseId="response1", responseModel="deepseek",
                     providerThinkingLevel="high", thinkingLevel="low")
     receipt["message"]["usage"]["cost"]["totalFromProvider"] = True

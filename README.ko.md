@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">사용 가이드(중국어)</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">전체 릴리스</a>　·　<a href="docs/protocol.md">API 연동</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">문제 신고</a></p>
 
+**2.0 · 이 대화에서 무엇이 달라졌나요?** ⓘ를 눌러 모델 라우팅 근거와 비슷한 작업의 추론량, 최근 검사 결과를 확인하세요. 평가에서 오탐을 표시하고 다시 누르면 취소됩니다. Qwen Code와 기존 OpenTelemetry 파일도 자동으로 찾습니다. 공유 프로세스는 따로 표시하며 비공개 백엔드는 확인할 수 없습니다.
+
 ## 직접 체험하기
 
 [데모 바탕 화면 열기](https://kacarl19.github.io/WhaleBar/) · 위젯 상단을 끌어 화면 가장자리에 붙여 보세요. 대화 제목을 누르면 세부 정보가 열리고, [플랫폼 아이콘이나 ⓘ를 클릭하면](https://kacarl19.github.io/WhaleBar/#info) 클릭 시점의 사용량이 옆 패널에 표시됩니다. Esc로 닫을 수 있고 마우스를 올리기만 하면 열리지 않습니다. 웹 데모는 중국어로 제공되며 가상 데이터를 사용합니다. PC의 기록에는 접근하지 않습니다.

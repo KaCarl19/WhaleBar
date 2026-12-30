@@ -4,14 +4,15 @@ using System.Collections.Generic;
 
 namespace WhaleBar {
     // An effort experiment, not a quality classifier. No prompt or answer text is used.
-    sealed class Guide {
+    sealed partial class Guide {
         sealed class Sample {
-            public string Key, Cohort, Mode;
+            public string Key, Cohort, Mode, Context;
             public Receipt Last;
             public string SpeedGroup, Tier;
             public long FirstMs;
+            public double Throughput;
             public long Output, Reasoning;
-            public bool Complete, Known, Comparable, Redirected;
+            public bool Complete, Known, Comparable, Redirected, Conflict;
             public DateTime At;
         }
         internal sealed class Advice {
@@ -31,28 +32,39 @@ namespace WhaleBar {
             while(n>2048){band++;n=(n+3)/4;}
             return band;
         }
+        static string Conditions(Receipt r,int task) =>
+            string.Join("/",task,r.Ultracode,r.Persistent,r.TurnIndex==0?0:r.TurnIndex<=5?1:r.TurnIndex<=20?2:3);
         static long Median(IEnumerable<Sample> samples) {
             var sorted=samples.Select(s=>s.Reasoning).OrderBy(x=>x).ToArray();
             return (sorted[sorted.Length/2]+sorted[(sorted.Length-1)/2])/2;
         }
         public Guide() {}
         public Guide(Receipt[] rows,Dictionary<string,DateTime> completed,DateTime now,Dictionary<string,DateTime> rerouted=null,
-                     Dictionary<string,long> firstMs=null) {
+                     Dictionary<string,long> firstMs=null,IntentLog intent=null,Book evidence=null) {
             foreach(var g in rows.Where(r=>r.At<=now && r.At>now.AddHours(-6)).GroupBy(r=>r.RunKey)) {
                 var last=g.First();
+                int task=intent?.Category(last.Conversation,g.Last().At)??0;
+                string conditions=Band(g.Last().Input)+"/"+Conditions(last,task);
+                bool conflict=evidence!=null && g.Any(r=>ModelEvidence.Conflicting(evidence,r,now));
                 bool codex=last.Source=="Codex";
                 bool complete=!codex || last.Turn!="" && completed.TryGetValue(g.Key,out var start) &&
                     start>now.AddHours(-6) && start<=g.Last().At;
                 bool redirected=codex && rerouted!=null && (rerouted.ContainsKey(g.Key) || rerouted.ContainsKey(last.Conversation));
                 var sample=new Sample{Key=g.Key,Last=last,At=last.At,Output=g.Sum(r=>r.Output),Reasoning=g.Sum(r=>r.Thinking??0),
                     Complete=complete,Known=g.All(r=>r.Thinking.HasValue),Mode=last.Mode,
-                    Redirected=redirected,Comparable=!redirected && last.Model!="" && modes.Contains(last.Mode) && g.All(r=>!r.Restricted && r.Mode==last.Mode &&
+                    Context=conditions,Conflict=conflict,Redirected=redirected,Comparable=!conflict && !redirected && last.Model!="" && modes.Contains(last.Mode) && g.All(r=>!r.Restricted && r.Mode==last.Mode &&
+                        r.Persistent==last.Persistent && r.Ultracode==last.Ultracode &&
                         last.Model==r.Model && last.Provider==r.Provider && last.Evidence==r.Evidence && last.Tier==r.Tier),
-                    Cohort=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Tier,last.Billing,Band(g.Last().Input).ToString())};
-                if(codex && complete && sample.Comparable && firstMs!=null && firstMs.TryGetValue(g.Key,out var ms) &&
+                    Cohort=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Tier,last.Billing,conditions)};
+                long ms=last.FirstMs;
+                if(codex && firstMs!=null && firstMs.TryGetValue(g.Key,out var delay))ms=delay;
+                if(complete && sample.Comparable && g.Count()==1 && last.GenerationMs>0 && last.Output>0)
+                    sample.Throughput=last.Output*1000.0/last.GenerationMs;
+                if(complete && sample.Comparable && ms>0)sample.FirstMs=ms;
+                if(sample.FirstMs>0 &&
                    (last.Tier=="standard" || last.Tier=="fast" || last.Tier=="priority")) {
-                    sample.SpeedGroup=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Mode,last.Billing,Band(g.Last().Input).ToString());
-                    sample.Tier=last.Tier=="standard"?"标准":"Fast";sample.FirstMs=ms;
+                    sample.SpeedGroup=string.Join("\n",last.Conversation,last.Provider,last.Model,last.Evidence,last.Mode,last.Billing,conditions);
+                    sample.Tier=last.Tier=="standard"?"标准":"Fast";
                 }
                 runs.Add(sample.Key,sample);
             }
@@ -62,22 +74,28 @@ namespace WhaleBar {
         }
         // Two distinct corrective follow-ups after consecutive completed runs AND
         // unusually low reasoning against the same conversation's own baseline.
-        internal void Detect(IntentLog intent,DateTime now,Dictionary<string,Notice> result) {
+        internal void Detect(IntentLog intent,DateTime now,Dictionary<string,Notice> result,Dictionary<string,Checkup> checks=null) {
             var corrections=intent.Corrections(now).ToDictionary(p=>p.Key,p=>p.Value);
             if(corrections.Count==0)return;
             foreach(var group in runs.Values.Where(s=>corrections.ContainsKey(s.Last.Conversation)).GroupBy(s=>s.Last.Conversation)) {
                 var times=corrections[group.Key];
                 var history=group.Where(s=>s.At<times.Last()).OrderByDescending(s=>s.At).ToArray();
-                if(history.Length<7)continue;
+                if(times.Length<2 || history.Length<7)continue;
                 var a=history[0];var b=history[1];
                 bool Same(Sample x)=>x.Complete && x.Comparable && x.Known && x.Output>0 &&
                     x.Cohort==a.Cohort && x.Mode==a.Mode;
                 if(!Same(a) || !Same(b) || b.At<=now.AddMinutes(-30) ||
-                   !times.Any(t=>t>b.At && t<a.At) || times.Last()-a.At>TimeSpan.FromMinutes(10))continue;
+                   !times.Any(t=>t>b.At && t<a.At && t-b.At<=TimeSpan.FromMinutes(10)) || times.Last()-a.At>TimeSpan.FromMinutes(10))continue;
                 var prior=history.Skip(2).Where(Same).Take(20).ToArray();
                 if(prior.Length<5)continue;
                 long mid=Median(prior);
-                if(mid<1024 || a.Reasoning>mid*.25 || b.Reasoning>mid*.25)continue;
+                double threshold=.25;
+                if(checks!=null) {
+                    if(!checks.TryGetValue(group.Key,out var check) || check.Run!=a.Key || check.BlockInference ||
+                        check.Vote==2 || check.Vote==4)continue;
+                    threshold=check.Threshold;
+                }
+                if(mid<1024 || a.Reasoning>mid*threshold || b.Reasoning>mid*threshold)continue;
                 var r=a.Last.Copy();r.At=times.Last();
                 Notice.Put(result,r,"疑似降智",()=>L.T(a.Last.Evidence)+L.T("模型 ")+a.Last.Model+" · "+a.Mode+
                     L.T("\n连续两次回复后均出现纠错信号。同会话同档前 ")+prior.Length+

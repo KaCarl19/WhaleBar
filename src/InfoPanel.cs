@@ -34,7 +34,7 @@ namespace WhaleBar {
             if((hit.Click==null || inspect) && !string.IsNullOrWhiteSpace(hit.Tip)) {
                 string key=hit.InfoKey??(tab+"/"+pane+"/"+page+"/"+hit.Area.Location);
                 if(InfoOpen && infoKey==key)DismissInfo();
-                else ShowInfo(key,hit.Tip);
+                else ShowInfo(key,hit.Tip,hit.Card);
                 return;
             }
             if(hit.Click!=null){CloseInfo();hit.Click();}
@@ -43,7 +43,7 @@ namespace WhaleBar {
             int space=(int)(workWidth/scale)-PanelW;
             return space<188?0:Math.Min(InfoWidth,space);
         }
-        void ShowInfo(string key,string text) {
+        void ShowInfo(string key,string text,ReviewCard detail=null) {
             if(!InfoOpen)infoFromCompact=!expanded;
             if(!expanded)Expand(true);
             sortOpen=false;
@@ -57,8 +57,7 @@ namespace WhaleBar {
             // Freeze the exact item pressed, including the order and values at
             // that instant. The live list may reorder on the very next poll.
             infoKey=key;infoStamp=TimeBJ(DateTime.UtcNow);
-            infoLines=text.Trim().Replace("\r","").Split('\n');
-            infoHeights=null;infoScroll=infoLimit=0;
+            card=detail;SetSheet(0,card==null?text:card.Summary);
             if(extraInput!=null)extraInput.Visible=!InfoOnly;
             mouse=MainPoint(PointToClient(Cursor.Position));TrackPreview(mouse);
             infoAt=prefs.Motion?Seconds:-1;
@@ -71,7 +70,7 @@ namespace WhaleBar {
         void CloseInfo() {
             if(!InfoOpen)return;
             if(infoGrab.HasValue){infoGrab=null;Capture=false;}
-            infoLines=null;infoHeights=null;infoKey=null;infoAt=-1;
+            card=null;infoLines=null;infoHeights=null;infoKey=null;infoAt=-1;
             infoExtra=0;infoLeft=false;
             ApplySize(new Point(restoreLeft,Top));
             if(extraInput!=null)extraInput.Visible=true;
@@ -93,16 +92,18 @@ namespace WhaleBar {
             int next=Math.Max(0,Math.Min(infoLimit,infoScroll+delta));
             if(next!=infoScroll){infoScroll=next;Invalidate();}
         }
-        void InfoButton(Graphics g,int x,int y,string text,string key) {
+        void InfoButton(Graphics g,int x,int y,string text,string key,Receipt receipt=null) {
+            var check=CheckFor(receipt);
             bool active=infoKey==key;
             float over=Over("info"+x+"/"+y,x-12,y-12,24,24,y<69);
-            Color tone=active?Aqua:Blend(Sub,Aqua,over);
+            Color tone=active?Aqua:Blend(CheckTone(check),Aqua,over);
             float cy=y-over;
             Dot(g,tone,x,cy,7+over);
             if(!active)Dot(g,Ink,x,cy,5.9f+over);
             Dot(g,active?Ink:tone,x,cy-2.9f,1);
             Box(g,x-.78f,cy-.6f,1.56f,4.4f,.78f,active?Ink:tone);
             Link(x-12,y-12,24,24,text,infoKey:key);
+            if(check!=null)hits[hits.Count-1].Card=MakeCard(receipt,check,text);
         }
         void DrawInfo(Graphics g) {
             int x=InfoX,w=InfoWidthNow;
@@ -112,7 +113,8 @@ namespace WhaleBar {
                 int seam=infoLeft?0:W;
                 Stroke(g,Line,1,new PointF(seam,1),new PointF(seam,H-1));
             }
-            Label(g,L.T("详细信息"),x+14,9,w-56,28,14,Ocean.Text,true);
+            if(card!=null)DrawCardTabs(g,x,w);
+            else Label(g,L.T("详细信息"),x+14,9,w-56,28,14,Ocean.Text,true);
             Label(g,L.T("点击时")+"  "+infoStamp+"  UTC+8",x+14,35,w-22,19,11.5f,Sub);
             int close=x+w-24;
             float hover=Over("closeInfo",close-17,7,34,34);
@@ -122,6 +124,7 @@ namespace WhaleBar {
             Link(close-17,7,34,34,L.T("收起  Esc"),DismissInfo,"close");
             int top=InfoTop,height=InfoHeight,width=w-35;
             Stroke(g,Line,1,new PointF(x+16,60),new PointF(x+w-16,60));
+            if(card!=null && sheet==2){DrawVotes(g,x,w);return;}
             if(infoHeights==null) {
                 infoHeights=new int[infoLines.Length];
                 for(int i=0;i<infoLines.Length;i++)
@@ -153,7 +156,9 @@ namespace WhaleBar {
                     Link(cx-15,H-37,30,32,"",()=>ScrollInfo(-dy*(height-22)),i==0?"up":"down");
                 }
             }
-            Label(g,L.T("Shift + 单击查看说明"),x+14,H-37,w-(infoLimit>0?90:24),31,11.5f,Sub);
+            if(infoKey=="setting:4" && prefs.Reviews.Count>0)
+                ButtonAt(g,L.T("清除反馈"),x+12,H-35,w-88,28,()=>{prefs.Reviews.Clear();Save();Tick();});
+            else Label(g,L.T("Shift + 单击查看说明"),x+14,H-37,w-(infoLimit>0?90:24),31,11.5f,Sub);
         }
     }
 }

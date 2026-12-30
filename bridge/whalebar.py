@@ -1,4 +1,4 @@
-"""Write final API usage receipts to WhaleBar, with no network or SDK dependency."""
+"""Write final API usage receipts to WhaleBar, offline by default, without SDK dependencies."""
 from __future__ import annotations
 
 import argparse
@@ -56,11 +56,15 @@ def _claude_status(response: dict, usage: dict) -> tuple[dict, dict]:
     return result, usage
 
 
-def receipt(response: Any, *, provider: str, session: str, requested_model: str | None = None,
+def receipt(response: Any, *, provider: str, session: str | None = None, requested_model: str | None = None,
             effort: str | None = None, billing: str = "api", tier: str | None = None,
             cost_usd: float | None = None, credits: float | None = None, pid: int | None = None,
             response_id: str | None = None, at: str | None = None, title: str | None = None,
-            task_signals: str | None = None, session_total: int | None = None) -> dict:
+            task_signals: str | None = None, session_total: int | None = None,
+            configured_model: str | None = None, reported_model: str | None = None,
+            ultracode: bool | None = None, persistent: bool | None = None,
+            turn_index: int | None = None, first_token_ms: int | None = None,
+            generation_ms: int | None = None) -> dict:
     """Map a completed response. Supply an opaque session id, never a prompt."""
     if hasattr(response, "model_dump"):
         response = response.model_dump(mode="json", by_alias=True, exclude_none=True)
@@ -68,6 +72,13 @@ def receipt(response: Any, *, provider: str, session: str, requested_model: str 
         raise ValueError("expected a final response")
     if response.get("type") == "response.completed":
         response = response["response"]
+    if session is None:
+        conv = response.get("conversation")
+        ids = { _label(value) for value in (response.get("conversation_id"), response.get("thread_id"),
+               response.get("session_id"), conv.get("id") if isinstance(conv, dict) else conv) if value }
+        if len(ids) != 1:
+            raise ValueError("supply the session when its identity is missing or ambiguous")
+        session = ids.pop()
     if response.get("status") in ("in_progress", "queued") or response.get("error"):
         raise ValueError("incomplete response")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,47}", provider):
@@ -93,6 +104,9 @@ def receipt(response: Any, *, provider: str, session: str, requested_model: str 
         inp, out = response["prompt_eval_count"], response["eval_count"]
         billing = "local"
         rid = rid or response.get("created_at")
+        ns = response.get("eval_duration")
+        if generation_ms is None and type(ns) is int and ns >= 1_000_000:
+            generation_ms = round(ns / 1_000_000)
     else:
         u = response["usage"]
         if provider == "anthropic":
@@ -130,6 +144,17 @@ def receipt(response: Any, *, provider: str, session: str, requested_model: str 
     event = dict(v=1, provider=provider, session=_label(session), id=_label(rid),
                  at=instant.astimezone(timezone.utc).isoformat(), billing=billing,
                  input=_count(inp), output=_count(out))
+    for key, enabled in (("ultracode", ultracode), ("persistent", persistent)):
+        if enabled is not None:
+            if type(enabled) is not bool:
+                raise ValueError("expected an observed workflow flag")
+            event[key] = enabled
+    for key, value in (("first_token_ms", first_token_ms), ("generation_ms", generation_ms),
+                       ("turn_index", turn_index)):
+        if value is not None:
+            if not 0 < _count(value) <= 86_400_000:
+                raise ValueError("invalid timing or turn number")
+            event[key] = value
     if title is not None:
         if not isinstance(title, str) or not title.strip() or not title.isprintable() or len(title) > 192:
             raise ValueError("supply a short, single-line session title")
@@ -141,7 +166,12 @@ def receipt(response: Any, *, provider: str, session: str, requested_model: str 
         if not set(tags).issubset(allowed):
             raise ValueError("supply only supported task tags")
         event["task_signals"] = ",".join(dict.fromkeys(tags))
+    if provider == "openrouter":
+        name = response.get("provider")
+        if isinstance(name, str) and name.strip() and name.isprintable() and len(name) <= 96:
+            event["upstream_provider"] = name.strip()
     for key, value in (("response_model", model), ("requested_model", requested_model),
+                       ("configured_model", configured_model), ("reported_model", reported_model),
                        ("effort", effort), ("tier", tier)):
         if value:
             event[key] = _label(value)
@@ -351,6 +381,110 @@ def track_worker(*, provider: str, session: str, title: str | None = None, inbox
             _publish(sample)
 
 
+def run_worker(argv, *, provider: str, session: str, title=None, inbox=None) -> int:
+    """Run one dedicated task. Track only the direct child's Windows working set and CPU."""
+    import subprocess
+    if not isinstance(argv, (tuple, list)) or not argv:
+        raise ValueError("expected an argument list")
+    with subprocess.Popen(argv, shell=False) as child:
+        if sys.platform == "win32":
+            try:
+                _watch_child(child, provider, session, title, inbox)
+            except Exception:
+                pass  # Measurement failure must not terminate the task or replace its exit status.
+        return child.wait()
+
+
+def _watch_child(child, provider, session, title, inbox):
+    import ctypes as c
+    import subprocess
+
+    class Counters(c.Structure):
+        _fields_ = [("cb", c.c_uint32), ("faults", c.c_uint32), ("peak", c.c_size_t),
+                    ("resident", c.c_size_t), ("rest", c.c_size_t * 6)]
+
+    handle = c.c_void_p(int(child._handle))  # Borrow the exact Popen handle, never reopen a recycled PID.
+    kernel = c.WinDLL("kernel32")
+    mem = Counters(c.sizeof(Counters))
+    start, end, system, user = (c.c_ulonglong() for _ in range(4))
+    prev = None
+    while child.poll() is None:
+        if not kernel.GetProcessTimes(handle, c.byref(start), c.byref(end), c.byref(system), c.byref(user)):
+            return
+        now = time.monotonic_ns()
+        used = (system.value + user.value) * 100
+        size = mem.resident if kernel.K32GetProcessMemoryInfo(handle, c.byref(mem), mem.cb) else None
+        cpu = elapsed = None
+        if prev:
+            dt, delta = (now-prev[0])//1000, (used-prev[1])//1000
+            if 250_000 <= dt <= 60_000_000 and 0 <= delta <= dt*(os.cpu_count() or 1):
+                cpu, elapsed = delta, dt
+        prev = now, used
+        if child.poll() is not None:
+            return
+        if cpu is not None or size is not None:
+            event = _resource_event(provider, session, title, pid=child.pid, cpu_us=cpu,
+                                    elapsed_us=elapsed, resident_bytes=size)
+            event["scope"] = "worker_process"
+            _publish((event, inbox))
+        try:
+            child.wait(timeout=1.0)
+            return
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def record_outcome(*, provider: str, session: str, response_id: str, call_id: str,
+                   kind: str, ok: bool, inbox=None) -> dict:
+    """Report a final check against one response without any command, output or user content."""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,47}", provider) or type(ok) is not bool:
+        raise ValueError("invalid provider or outcome")
+    if kind not in {"test", "build", "tool", "instruction", "context", "incomplete"}:
+        raise ValueError("unsupported check")
+    return _append(dict(v=1, method="session/outcome", at=datetime.now(timezone.utc).isoformat(),
+                        provider=provider, session=_label(session), id=_label(response_id),
+                        call_id=_label(call_id), kind=kind, ok=ok), inbox)
+
+
+def record_generation(metadata: dict, *, session: str, generation_id: str, inbox=None) -> dict:
+    """Attach only the routing metadata of a matching OpenRouter generation. No usage."""
+    data = metadata.get("data") if isinstance(metadata, dict) else None
+    if not isinstance(data, dict) or data.get("id") != _label(generation_id):
+        raise ValueError("mismatched generation")
+    name = data.get("provider_name")
+    if not isinstance(name, str) or not name.strip() or not name.isprintable() or len(name) > 96:
+        raise ValueError("missing upstream provider")
+    event = dict(v=1, method="model/evidence", at=datetime.now(timezone.utc).isoformat(),
+                 provider="openrouter", session=_label(session), id=generation_id,
+                 model=_label(data.get("model")), upstream_provider=name.strip())
+    if data.get("upstream_id"):
+        event["upstream_id"] = _label(data["upstream_id"])
+    return _append(event, inbox)
+
+
+def check_generation(*, session: str, generation_id: str, api_key: str, inbox=None) -> dict:
+    """Explicit opt-in only. Caller supplies the credential. No redirects or retries."""
+    import http.client
+    from urllib.parse import urlencode
+    _label(session)
+    _label(generation_id)
+    if not isinstance(api_key, str) or not re.fullmatch(r"[\x21-\x7e]{1,512}", api_key):
+        raise ValueError("expected a caller-supplied key")
+    conn = http.client.HTTPSConnection("openrouter.ai", timeout=5)
+    try:
+        conn.request("GET", "/api/v1/generation?" + urlencode({"id": generation_id}),
+                     headers={"Authorization": "Bearer " + api_key, "Accept": "application/json"})
+        reply = conn.getresponse()
+        if reply.status != 200:
+            raise ValueError("generation lookup failed (%s)" % reply.status)
+        payload = reply.read(65537)
+        if len(payload) > 65536:
+            raise ValueError("generation response too large")
+        return record_generation(json.loads(payload), session=session, generation_id=generation_id, inbox=inbox)
+    finally:
+        conn.close()
+
+
 def record_route(notification: dict, *, inbox: Path | None = None) -> dict:
     """Pass an already received Codex app-server notification, never the full stream."""
     if notification.get("method") != "model/rerouted" or not isinstance(notification.get("params"), dict):
@@ -373,7 +507,7 @@ def _append(event: dict, inbox: Path | None) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description="WhaleBar · final API response JSON or JSONL on stdin")
     parser.add_argument("--provider", required=True)
-    parser.add_argument("--session", required=True)
+    parser.add_argument("--session", help="optional for an unambiguous conversation ID")
     parser.add_argument("--session-total", type=int, help="cumulative input plus output through this response")
     parser.add_argument("--title", help="optional display title, saved in the local inbox")
     parser.add_argument("--task-signals", help="optional comma-separated task tags, never a prompt")

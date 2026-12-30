@@ -23,6 +23,7 @@ namespace WhaleBar {
         public int Side, BaseColor=0x1b1c20, AccentColor=0x75e5c4, InputColor=0x75e5c4, OutputColor=0xffb78c, IconStyle;
         public Dictionary<string,int> PlatformStyles=new Dictionary<string,int>();
         public int Interval=2, X=int.MinValue, Y=int.MinValue, SavedBarWidth;
+        public List<HealthVote> Reviews=new List<HealthVote>();
         public string Extra="";
         public string Language=L.Auto;
         static string FileName=>Path.Combine(Paths.Local,"preferences.json");
@@ -39,6 +40,7 @@ namespace WhaleBar {
             p.Language=values.ContainsKey("Language")?L.Normalize(p.Language):L.Chinese;
             if(p.Interval!=2 && p.Interval!=5 && p.Interval!=10)p.Interval=2;
             p.Extra=p.Extra??"";
+            p.Reviews=Calibration.Clean(p.Reviews,DateTime.UtcNow);
             if(p.PanelHeight<280 || p.PanelHeight>16384)p.PanelHeight=390;
             if(p.SortIndex<0 || p.SortIndex>=Float.SortLabels.Length)p.SortIndex=0;
             if(p.PlatformStyles==null)p.PlatformStyles=new Dictionary<string,int>();
@@ -47,6 +49,7 @@ namespace WhaleBar {
         }
         public bool Save() {
             try {
+                Reviews=Calibration.Clean(Reviews,DateTime.UtcNow);
                 File.WriteAllText(FileName+".tmp",new JavaScriptSerializer().Serialize(this));
                 if(File.Exists(FileName)) File.Replace(FileName+".tmp",FileName,null);
                 else File.Move(FileName+".tmp",FileName);
@@ -102,6 +105,7 @@ namespace WhaleBar {
             public Action Click;
             public string Tip;
             public string InfoKey;
+            public ReviewCard Card;
         }
         public Float(Prefs p) {
             prefs=p;L.Apply(prefs.Language);Text=Caption;FormBorderStyle=FormBorderStyle.None;
@@ -240,6 +244,7 @@ namespace WhaleBar {
                 monitor?.Dispose();monitor=new Monitor{Native=prefs.Native,Analyze=prefs.Analyze,TrackTools=prefs.TrackTools};
             }
             monitor.Extra=prefs.Extra;
+            monitor.Reviews=prefs.Reviews.ToArray();
             try {
                 var s=await Task.Run(()=>monitor.Poll());
                 if(closing)return;

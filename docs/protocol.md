@@ -28,9 +28,31 @@ Use a separate `session/resources` event for measurements from a task-aware clie
 
 Match an existing conversation by provider and session. For native client records also specify the exact source name, such as `Codex`. Native records require independent PID association. The host must still be running and must predate the measurement interval. An API receipt without a PID can use the sample's host. The latest sample replaces the prior one and expires after 15 seconds at the next refresh.
 
-The optional `scope` field accepts only `worker_thread`. This identifies the CPU of one synchronous worker dedicated to the conversation. It requires `cpu_us <= elapsed_us` and forbids `resident_bytes`. On Windows, `track_worker(provider=..., session=..., title=...)` samples the calling thread approximately every two seconds within a synchronous Python context manager. It skips intervals shorter than 250 milliseconds. Keep unrelated work, nested tasks and event loops outside this scope. Omit `scope` when reporting measured totals for the whole task.
+Set `scope` to `worker_thread` for a dedicated thread. This identifies the CPU of one synchronous worker dedicated to the conversation. It requires `cpu_us <= elapsed_us` and forbids `resident_bytes`. On Windows, `track_worker(provider=..., session=..., title=...)` samples the calling thread approximately every two seconds within a synchronous Python context manager. It skips intervals shorter than 250 milliseconds. Keep unrelated work, nested tasks and event loops outside this scope. Omit `scope` when reporting measured totals for the whole task.
 
 Send CPU time summed over this task's workers as integer microseconds together with an elapsed interval of 1 to 60,000,000 microseconds. The monitor divides CPU time by elapsed time and logical processor count to display the fraction of the whole PC. Only send `resident_bytes` when the client tracks resident memory attributable to this task. Omit unknown fields. At least one metric is required. Do not substitute the host working set or divide by token counts. The Python helper is `record_resources` and uses the calling process's PID by default.
+
+For a dedicated Windows child, use `run_worker(argv, provider="local", session=conversation_id)`. It runs the supplied argument list synchronously without a shell, returns the child exit code and samples its working set and CPU approximately once per second using the original child handle. This produces `scope: "worker_process"`. Excludes descendants. Send token receipts from that child, or omit the PID with `record(..., pid=None)` if forwarding from a parent. Multiple claims on the same PID invalidate a dedicated reading. Short jobs may finish before a refresh.
+
+## API integration and existing traces
+
+The Python helper can omit `session` when a completed response has a single unambiguous `conversation.id`, `conversation_id`, `session_id` or `thread_id`. Provide a stable session explicitly when absent or ambiguous. Include optional `configured_model` and `reported_model` only when observed. Workflow and timing fields are optional. Use booleans for `ultracode` and `persistent`, positive integers for `turn_index` (1-based), `first_token_ms` and `generation_ms` (output generation only). Missing flags stay unknown. Ollama eval_duration is converted from nanoseconds. Timing never creates a charge.
+
+The default scanner also reads existing `%USERPROFILE%\.otel\**\traces*.jsonl` and inbox JSONL containing OTLP `resourceSpans[].scopeSpans[].spans[]`. Each line must fit under 1 MiB. Use completed CLIENT inference spans with endTimeUnixNano, no error status and GenAI attributes for operation.name, provider.name (or system), conversation.id, response.id and usage.input_tokens / usage.output_tokens. Supported operations are chat, text_completion, generate_content and generate_response. Use stringValue for identifiers and intValue for token counts. No exporter is enabled. The same provider and response ID count once. Avoid exporting the same usage under different IDs.
+
+## Optional checks and upstream evidence
+
+~~~python
+from bridge.whalebar import record, record_outcome, record_generation
+event = record(response, provider="openrouter")  # Requires a session ID in the response.
+record_outcome(provider=event["provider"], session=event["session"], response_id=event["id"],
+               call_id=check_id, kind="test", ok=passed)
+record_generation(existing_metadata, session=event["session"], generation_id=event["id"])
+~~~
+
+Each check uses `method: "session/outcome"`, v, at, provider, session, id (response ID), call_id (stable check ID), kind (test, build, tool, instruction, context or incomplete) and a boolean ok. Use false when a check fails. The latest result for the same check replaces an earlier one. Omit commands, output, file names and prompts.
+
+For OpenRouter, an explicit response provider can be recorded in upstream_provider. A separate `model/evidence` object contains v, at, provider=openrouter, session, id, model, upstream_provider and optional upstream_id. The offline helper requires an exact metadata.data.id match. It never imports usage or charges. If authorized, the calling application may explicitly invoke `check_generation(session=..., generation_id=..., api_key=...)` outside its response path. Only that function makes a request to the [OpenRouter generation endpoint](https://openrouter.ai/docs/api/api-reference/generations/get-generation), with a five-second socket timeout, no retries or redirects and a 64 KiB response limit. Handle lookup errors in the caller. Never put credentials in receipts or command lines. The desktop monitor does not invoke this function.
 
 ## Optional Claude notices
 

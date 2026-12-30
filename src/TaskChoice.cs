@@ -27,14 +27,18 @@ namespace WhaleBar {
         Signal TaskFor(Receipt r) {
             if(!prefs.Analyze || r==null)return Signal.None;
             Signal measured=data.Signals(r);
-            return measured==Signal.None?tasks.For(r):measured;
+            if(measured!=Signal.None)return measured;
+            var choice=tasks.For(r);
+            if(choice!=Signal.None)return choice;
+            var c=CheckFor(r);
+            return c!=null && c.Concern && c.ValidationFails>=2?Signal.Verify|Signal.Correct:Signal.None;
         }
         string MissingTask(Receipt r) {
             if(data.Busy)return L.T("正在读取本地任务");
             if(r.Source==r.Provider)return L.T("这条回执没有任务标签");
             if(!prefs.Native)return L.T("本机自动接入已关闭");
             if(r.Source=="Claude" && r.Session.Contains("/"))return L.T("未找到独立的子任务说明");
-            if(r.Source=="Codex" || r.Source=="Claude" || r.Source=="Gemini CLI" || r.Source=="Pi" || r.Source=="omp" || r.Source=="OpenClaw")
+            if(r.Source=="Codex" || r.Source=="Claude" || r.Source=="Gemini CLI" || r.Source=="Qwen Code" || r.Source=="Pi" || r.Source=="omp" || r.Source=="OpenClaw")
                 return L.T("近 6 小时未读到用户消息");
             return L.T("此来源暂未提供任务信息");
         }

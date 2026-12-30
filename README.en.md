@@ -18,6 +18,8 @@
 
 <p align="center"><a href="GUIDE.md">User guide (Chinese)</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/releases">All releases</a>　·　<a href="docs/protocol.md">API integration</a>　·　<a href="https://github.com/KaCarl19/WhaleBar/issues">Report an issue</a></p>
 
+**2.0 · What changed in this chat?** Click ⓘ to inspect routing evidence, compare reasoning with similar runs and see recent checks. Vote to flag a false alarm and click again to undo. WhaleBar also discovers Qwen Code and existing OpenTelemetry files. Shared processes stay separate. Hidden backends remain unverifiable.
+
 ## Try it in your browser
 
 [Open the sample desktop](https://kacarl19.github.io/WhaleBar/) · Drag the top of the widget to dock it at the edge, click a conversation title for details, or [click a provider icon or ⓘ](https://kacarl19.github.io/WhaleBar/#info) to open a usage snapshot in the side panel. Press Esc to close it. Hovering keeps the numbers in place. The demo is in Chinese and uses sample data. It never reads your local logs.

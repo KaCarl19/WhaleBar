@@ -53,7 +53,13 @@ async function tests(){
   assert.equal(await js('document.querySelector("#speed").textContent'),total);
   await command('info0');await sleep(400);
   assert(await js('!document.querySelector("#details").hidden && document.querySelector("#facts").textContent.includes("Codex")'));
+  assert(await js('document.querySelector("#facts").textContent.includes("质量需复查")'));
   await snap('out/site-info.png',true);
+  await command('feedback');await command('vote1');
+  assert.equal(await js('document.querySelector("#facts [aria-pressed=true]").textContent'),'误报');
+  await command('vote1');assert(await js('!document.querySelector("#facts [aria-pressed=true]")'));
+  await command('receipt');assert(await js('document.querySelector("#facts").textContent.includes("会话累计")'));
+  await command('health');
   await click('.entry:nth-child(2) [data-do="info1"]');
   assert(await js('document.querySelector("#facts").textContent.includes("Claude")'));
   await js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}))');

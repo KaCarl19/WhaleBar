@@ -19,7 +19,7 @@ namespace WhaleBar {
         string[] resourceSessions=Array.Empty<string>();
         readonly Activity activity=new Activity();
         Quota[] pools=Array.Empty<Quota>();
-        Client[] matched=Array.Empty<Client>();
+        Client[] matched=Array.Empty<Client>(),shared=Array.Empty<Client>();
         ModelChange recentChange;
         Notice recentAlert;
         string[] noticeOnly=Array.Empty<string>();
@@ -32,7 +32,7 @@ namespace WhaleBar {
         Guide.Advice AdviceFor(Receipt r)=>data.Guide.For(r,ratings);
         string QuickAdvice(Receipt r) {
             if(TaskFor(r)==Signal.None)return "";
-            var a=ModeAdvice.Get(r,TaskFor(r),AdviceFor(r));
+            var a=ModeFor(r,TaskFor(r),AdviceFor(r));
             string mode=r.Source=="Claude"?"   Ultracode "+L.T(a.Workflow):r.Source=="Codex"?L.T("   持续 ")+L.T(a.Persist):"";
             return L.T("\n建议   思考 ")+LevelName(a.Effort)+mode+L.T("   速度 ")+L.T(a.Speed);
         }
@@ -66,7 +66,7 @@ namespace WhaleBar {
             return gap.TotalSeconds<5?L.T("刚刚"):gap.TotalSeconds<60?(int)gap.TotalSeconds+L.T(" 秒前"):gap.TotalMinutes<60?(int)gap.TotalMinutes+L.T(" 分前"):gap.Hours+L.T(" 小时前");
         }
         void RefreshView() {
-            tasks.Update(data);
+            visibleCards.Clear();tasks.Update(data);
             rows=data.Rows.Where(r=>r.At>data.At.AddMinutes(-minutes) && r.At<=data.At).ToArray();
             sessions=rows.GroupBy(r=>r.Conversation).OrderByDescending(g=>Math.Max(g.First().At.Ticks,Alert(g.Key)?.At.Ticks??0)).ToArray();
             noticeOnly=data.Alerts.Keys.Where(k=>Alert(k)!=null).Except(sessions.Select(g=>g.Key))
@@ -75,7 +75,10 @@ namespace WhaleBar {
                 selected=sessions[0].Key;autoFocus=true;
             }
             focus=selected==""?rows:rows.Where(r=>r.Conversation==selected).ToArray();
-            if(usageSource!=data){usage=SessionUsage.Collect(data);usageSource=data;}
+            if(usageSource!=data) {
+                usage=SessionUsage.Collect(data);usageSource=data;
+                shared=usage.Values.SelectMany(u=>u.Shared).GroupBy(c=>c.Id).Select(g=>g.First()).ToArray();
+            }
             sessions=OrderThreads(sessions,data,usage,prefs.SortIndex,prefs.SortAscending);
             resourceSessions=selected==""?ResourceKeys(sessions,data,usage,prefs.SortIndex,prefs.SortAscending):
                 CurrentUsage!=null && (focus.Length>0 || CurrentUsage.Automatic || CurrentUsage.Reading!=null)?new[]{selected}:Array.Empty<string>();
@@ -268,11 +271,18 @@ namespace WhaleBar {
             Link(12,42,78,28,selected!=""?left+"  ·  "+data.Title(selected):L.T("查看活跃会话"),ToggleLock);
             string owner=CurrentUsage?.Owner??selected;
             var mem=matched.Length>0?Memory((long)Smooth("memory",matched.Sum(c=>c.Bytes),owner,.35,true)):"—";
-            Label(g,selected!=""?UsageNumbers(CurrentUsage,"head",true):"CPU "+MovingCpu(matched,"cpu",owner,true)+"   "+mem,88,44,139,23,11.5f,Sub);
-            Link(88,42,140,28,selected==""?L.T("按 PID 去重，包含主进程和工具进程。\n合计使用普通工作集，进程间的共享页可能重复。"):UsageTip(selected),()=>{
-                if(autoFocus){autoFocus=false;listLock="";listPage=0;}
-                Go(4);
-            });
+            if(tab==4 && selected=="" && shared.Length>0) {
+                string total=L.T("共享 ")+Cpu(shared)+"  "+Memory(shared.Sum(c=>c.Bytes));
+                Label(g,total,88,44,139,23,11.5f,Gold);
+                Link(88,42,140,28,total+"\n"+L.T("共享进程按 PID 去重，不分摊到会话。")+"\n"+
+                    string.Join("\n",shared.Select(c=>c.Name+"  PID "+c.Id+"  "+CpuValue(c.Cpu)+"  "+Memory(c.Bytes))),infoKey:"shared");
+            }else {
+                Label(g,selected!=""?UsageNumbers(CurrentUsage,"head",true):"CPU "+MovingCpu(matched,"cpu",owner,true)+"   "+mem,88,44,139,23,11.5f,Sub);
+                Link(88,42,140,28,selected==""?L.T("按 PID 去重，包含主进程和工具进程。\n合计使用普通工作集，进程间的共享页可能重复。"):UsageTip(selected),()=>{
+                    if(autoFocus){autoFocus=false;listLock="";listPage=0;}
+                    Go(4);
+                });
+            }
             Label(g,right,222,44,W-238,23,12,Sub,false,2);
             Link(228,42,W-238,28,q==null?L.T("尚无关联额度"):q.Name+L.T(" 共享额度，")+Age(q.At)+L.T("更新"),()=>Go(3));
         }

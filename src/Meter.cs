@@ -7,18 +7,20 @@ namespace WhaleBar {
     // A receipt is one completed inference. Cached/read and reasoning are subsets.
     sealed class Receipt {
         public DateTime At;
-        public string Title="", Turn="", FallbackFor="";
+        public string Title="", Turn="", FallbackFor="", Configured="", Upstream="";
         public string RunKey=>Conversation+"\n"+(Turn==""?"response/"+Key:"turn/"+Turn);
         public string Provider="", Source="", Session="", Id="", Requested="", Returned="", Reported="", Mode="", Tier="", Billing="", Scope="";
+        public long FirstMs,GenerationMs,TurnIndex;
+        public bool? Ultracode,Persistent;
         public int Pid;
         public long? ThreadTotal;
-        public bool Restricted;
+        public bool Restricted,ModelConflict;
         public long Input, Output, Write;
         public long? Cached, Thinking, HourWrite;
         public decimal? Charge;
         public long Total => Input + Output;
         public string Key => Provider + "\n" + Id;
-        public string Conversation => Source + "\n" + Session;
+        public string Conversation => (Source.StartsWith("OTel · ",StringComparison.Ordinal)?Provider:Source) + "\n" + Session;
         public string Model => Returned != "" ? Returned : Reported != "" ? Reported : Requested;
         public string Evidence => Returned != "" ? "响应" : Reported != "" ? "日志" : Requested != "" ? "仅请求" : "未知";
         public string Unit => Billing=="subscription" ? "点" : Billing=="api" || Provider=="anthropic" && Billing=="" ? "$" : "";
@@ -126,6 +128,9 @@ namespace WhaleBar {
     }
 
     sealed class Book {
+        public readonly Dictionary<string,Outcome> Outcomes=new Dictionary<string,Outcome>();
+        public readonly Dictionary<string,ModelEvidence> Evidence=new Dictionary<string,ModelEvidence>();
+        public readonly Dictionary<string,ModelChange> TurnRoutes=new Dictionary<string,ModelChange>();
         public readonly Dictionary<string,TaskReading> Readings=new Dictionary<string,TaskReading>();
         public readonly IntentLog Intent=new IntentLog();
         public readonly Dictionary<string,long> FirstTokenMs=new Dictionary<string,long>();
@@ -137,7 +142,11 @@ namespace WhaleBar {
         public void Route(string session,string turn,string before,string after,DateTime at) {
             if(session=="" || before=="" || after=="" || before==after)return;
             string key="Codex\n"+session;
-            Rerouted[key+(turn==""?"":"\nturn/"+turn)]=at;
+            string run=key+(turn==""?"":"\nturn/"+turn);
+            if(Rerouted.TryGetValue(run,out var seen) && seen>=at)return;
+            if(!Rerouted.ContainsKey(run) && Rerouted.Count>=30000){Partial=true;return;}
+            Rerouted[run]=at;
+            if(turn!="")TurnRoutes[run]=new ModelChange{Conversation=key,Before=before,After=after,Kind="路由",Turn=turn,At=at};
             if(Routes.TryGetValue(key,out var last) && last.At>=at)return;
             Routes[key]=new ModelChange{Conversation=key,Before=before,After=after,Kind="路由",Turn=turn,At=at};
         }
@@ -189,13 +198,40 @@ namespace WhaleBar {
             if(!r.Valid) { Invalid++; return; }
             if(archived.Contains(r.Key))return;
             if(log.TryGetValue(r.Key,out var old)) {
+                bool newTrace=r.Source.StartsWith("OTel · ",StringComparison.Ordinal);
+                bool oldTrace=old.Source.StartsWith("OTel · ",StringComparison.Ordinal);
+                if(oldTrace!=newTrace) {
+                    // Prefer the native ledger in either arrival order. Never sum overlapping spans.
+                    var trace=newTrace?r:old;
+                    var native=newTrace?old:r;
+                    var joined=native.Copy();
+                    joined.ModelConflict|=trace.ModelConflict || trace.Returned!="" && native.Returned!="" && trace.Returned!=native.Returned;
+                    if(trace.Input!=native.Input || trace.Output!=native.Output || joined.ModelConflict)Conflicts++;
+                    else if(native.Session==trace.Session)joined.Returned=native.Returned.Or(trace.Returned);
+                    log[r.Key]=joined;return;
+                }
+                if(old.Source==r.Source && old.Conversation!=r.Conversation) {
+                    // Native forks can carry identical earlier receipts. Never copy process or route data to a fork.
+                    if(old.Input!=r.Input || old.Output!=r.Output || old.Model!=r.Model || old.Charge!=r.Charge ||
+                       old.Thinking!=r.Thinking || old.Cached!=r.Cached || old.Write!=r.Write)Conflicts++;
+                    return;
+                }
                 if(old.Input!=r.Input || old.Output!=r.Output) { Conflicts++; return; }
-                if(old.Returned!="" && r.Returned!="" && old.Returned!=r.Returned) { Conflicts++; return; }
+                if(old.Returned!="" && r.Returned!="" && old.Returned!=r.Returned ||
+                   old.Upstream!="" && r.Upstream!="" && old.Upstream!=r.Upstream) {
+                    if(!old.ModelConflict)Conflicts++;
+                    var flagged=old.Copy();flagged.ModelConflict=true;log[r.Key]=flagged;return;
+                }
                 if(old.Charge.HasValue && r.Charge.HasValue && (old.Charge!=r.Charge || old.Unit!=r.Unit) ||
                    old.Cached.HasValue && r.Cached.HasValue && old.Cached!=r.Cached ||
                    old.Thinking.HasValue && r.Thinking.HasValue && old.Thinking!=r.Thinking ||
                    old.Write!=0 && r.Write!=0 && old.Write!=r.Write) {Conflicts++;return;}
                 var copy=old.Copy();
+                copy.Configured=old.Configured.Or(r.Configured);copy.Upstream=old.Upstream.Or(r.Upstream);
+                copy.FirstMs=old.FirstMs==0?r.FirstMs:old.FirstMs;
+                copy.GenerationMs=old.GenerationMs==0?r.GenerationMs:old.GenerationMs;
+                copy.TurnIndex=old.TurnIndex==0?r.TurnIndex:old.TurnIndex;
+                copy.Ultracode=old.Ultracode??r.Ultracode;copy.Persistent=old.Persistent??r.Persistent;
                 copy.Restricted|=r.Restricted;
                 if(r.Conversation==old.Conversation)copy.Title=r.Title.Or(old.Title);
                 copy.Returned=old.Returned.Or(r.Returned);
@@ -230,7 +266,9 @@ namespace WhaleBar {
             foreach(var k in Completed.Where(x=>x.Value<cut).Select(x=>x.Key).ToArray()){
                 Completed.Remove(k);FirstTokenMs.Remove(k);
             }
-            foreach(var k in Rerouted.Where(x=>x.Value<cut).Select(x=>x.Key).ToArray())Rerouted.Remove(k);
+            foreach(var k in Rerouted.Where(x=>x.Value<cut).Select(x=>x.Key).ToArray()){Rerouted.Remove(k);TurnRoutes.Remove(k);}
+            foreach(var k in Outcomes.Where(p=>p.Value.At<cut).Select(p=>p.Key).ToArray())Outcomes.Remove(k);
+            foreach(var k in Evidence.Where(p=>p.Value.At<cut).Select(p=>p.Key).ToArray())Evidence.Remove(k);
             foreach(var k in Routes.Where(x=>x.Value.At<cut).Select(x=>x.Key).ToArray())Routes.Remove(k);
             if(Routes.Count>30000) {
                 Partial=true;

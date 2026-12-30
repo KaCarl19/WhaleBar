@@ -11,7 +11,7 @@ namespace WhaleBar {
         public int Pid;
         public string Provider;
         public string Title="";
-        public bool Worker;
+        public bool Worker,Dedicated;
         public DateTime At,Start;
         public double? Cpu;
         public long? Bytes;
@@ -21,16 +21,16 @@ namespace WhaleBar {
             string key=fields.Str("source").Or(provider)+"\n"+id;
             long pid=fields.Num("pid")??0;
             var cpu=fields.Num("cpu_us");var elapsed=fields.Num("elapsed_us");var bytes=fields.Num("resident_bytes");
-            bool worker=fields.Str("scope")=="worker_thread";
+            bool worker=fields.Str("scope")=="worker_thread",dedicated=fields.Str("scope")=="worker_process";
             if(!System.Text.RegularExpressions.Regex.IsMatch(provider,@"^[a-z0-9][a-z0-9_.-]{0,47}$") ||
                 id=="" || pid<=0 || pid>int.MaxValue || cpu==null && bytes==null ||
-                fields.ContainsKey("scope") && (!worker || bytes.HasValue || cpu>elapsed) ||
+                fields.ContainsKey("scope") && !dedicated && (!worker || bytes.HasValue || cpu>elapsed) ||
                 cpu.HasValue!=elapsed.HasValue || elapsed<=0 || elapsed>60000000 || cpu<0 ||
                 cpu>elapsed*Environment.ProcessorCount || bytes<0 || bytes>9007199254740991L)throw new FormatException();
             if(book.Readings.TryGetValue(key,out var last)){if(at<=last.At)return;}
             else if(book.Readings.Count>=4096){book.Partial=true;return;}
             book.Readings[key]=new TaskReading{Provider=provider,Pid=(int)pid,At=at,Start=at.AddTicks(-10*(elapsed??0)),Bytes=bytes,
-                Worker=worker,Title=SessionNames.Clean(fields.Str("title")),
+                Worker=worker,Dedicated=dedicated,Title=SessionNames.Clean(fields.Str("title")),
                 Cpu=100d*cpu/elapsed/Environment.ProcessorCount};
         }
     }
@@ -60,7 +60,7 @@ namespace WhaleBar {
         public double? SortCpu=>Reading!=null?Reading.Cpu:CpuTotal(Shown);
         public long? SortBytes=>Reading!=null?Reading.Bytes:Shown.Length==0?(long?)null:
             PrivateTools?Tools.Sum(c=>c.PrivateResident.Value):Shown.Sum(c=>c.Bytes);
-        public string Status=>Reading!=null?Reading.Worker?L.T("本条 · 线程"):L.T("本条 · 客户端"):Processes.Length==0?L.T("未关联"):
+        public string Status=>Reading!=null?Reading.Dedicated?L.T("独立任务"):Reading.Worker?L.T("本条 · 线程"):L.T("本条 · 客户端"):Processes.Length==0?L.T("未关联"):
             Tools.Length>0?Tools.Length+L.T(" 个工具进程"):
             Threads>1?Separate.Length>0?L.T("另有共享进程"):L.T("共享 · ")+Threads+L.T(" 个会话"):Automatic?L.T("自动关联"):L.T("关联进程");
         public static Dictionary<string,SessionUsage> Collect(Snapshot data) {
@@ -105,11 +105,14 @@ namespace WhaleBar {
                 var clients=pids.OrderBy(pid=>pid).Select(pid=>live[pid]).Concat(tools).ToArray();
                 data.ToolPeaks.TryGetValue(key,out var peak);
                 result[key]=new SessionUsage{Processes=clients,Tools=tools,Peak=peak,Reading=sample,Last=last,Automatic=automatic && !conflict,
-                    Source=sample!=null?sample.Worker?"专用线程 CPU":"客户端按会话上报":conflict?"进程信息冲突":automatic?link.Source:
+                    Source=sample!=null?sample.Dedicated?"独立任务":sample.Worker?"专用线程 CPU":"客户端按会话上报":conflict?"进程信息冲突":automatic?link.Source:
                     last.Pid>0?"回执 PID":primary>0?"日志持有进程":"同会话近期回执",Owner=key+"\n"+
                     string.Join(",",clients.Select(c=>c.Id+"@"+c.Started.Ticks))};
             }
             foreach(var item in result.Values) {
+                if(item.Reading?.Dedicated==true && owners[item.Reading.Pid].Count>1) {
+                    item.Reading=null;item.Source="进程信息冲突";
+                }
                 item.Shared=item.Processes.Where(c=>owners[c.Id].Count>1).ToArray();
                 item.Separate=item.Processes.Where(c=>owners[c.Id].Count==1).ToArray();
                 item.Threads=item.Processes.SelectMany(c=>owners[c.Id]).Distinct().Count();
@@ -172,7 +175,7 @@ namespace WhaleBar {
             string source=t==null?u.SourceLabel:u.SourceLabel+"  ·  "+TimeBJ(t.At)+L.T(" 北京时间\n本条 CPU ")+
                 CpuValue(t.Cpu)+L.T("   驻留内存 ")+(t.Bytes.HasValue?Memory(t.Bytes.Value):L.T("未提供"))+
                 (t.Cpu.HasValue?L.T("   采样 ")+(t.At-t.Start).TotalSeconds.ToString("0.###")+L.T(" 秒"):"");
-            return source+disk+(t?.Worker==true?L.T("\n仅计专用工作线程，不含其他线程或子进程。"):"")+
+            return source+disk+(t?.Dedicated==true?"\n"+L.T("只统计此任务的独立进程，不含子进程。"):t?.Worker==true?L.T("\n仅计专用工作线程，不含其他线程或子进程。"):"")+
                 (u.Tools.Length>0?L.T("\n工具按进程关系与会话编号核实，不含宿主。")+
                     (u.PrivateTools?L.T("\n工具显示专用工作集，已排除共享内存页。"):L.T("\n工具显示工作集，共享页可能重复。")):"")+
                 (u.Peak!=null?"\n"+ToolHistory(u.Peak)+"  ·  "+Age(u.Peak.At)+L.T("采样\n本次监测以来的观测值，可能遗漏短任务。"):"")+
@@ -209,7 +212,7 @@ namespace WhaleBar {
             var details=data.Title(key)+"\n"+UsageTip(key)+"\n"+TotalHint(key);
             Link(9,y,W-18,53,details+
                 (locked?L.T("\n点击解除锁定"):L.T("\n点击锁定此会话")),()=>SelectThread(locked?"":key));
-            InfoButton(g,218,y+14,details,"resource:"+key);
+            InfoButton(g,218,y+14,details,"resource:"+key,u.Last);
         }
     }
 }
